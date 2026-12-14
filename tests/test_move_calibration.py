@@ -131,3 +131,13 @@ def test_old_samples_expire(monkeypatch):
     assert mc.walk_scale(29) == 1.0
     saved = json.loads(mc.state_file().read_text())
     assert len(saved["times"]) == len(saved["samples"])
+
+
+def test_a_station_far_to_the_side_is_not_a_sample():
+    runtime = {}
+    for i in range(mc.MIN_SAMPLES + 2):
+        target = {"name": "Honey Mark Station", "tx": 4.0, "ty": 0.0}
+        mc.note_move(runtime, target, (4.0, 0.0), (4.0, 0.0), float(i))
+        # straight ahead it ended right, but the only station seen is 3 tiles to the side
+        mc.note_scan(runtime, [((0.0, 3.0, 0.0, 3.0), 0, 0.9)], LABELS, _offset, frame_time=i + 0.1)
+    assert mc._load()["samples"] == []
