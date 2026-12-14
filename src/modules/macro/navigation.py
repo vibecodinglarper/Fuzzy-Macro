@@ -199,13 +199,33 @@ class NavigationMixin:
         return target_zoom
 
     #Mushroom is reached on foot from the ramp. The cannon lands in the wrong place.
-    #Other fields walk too when Walk to Fields is on and they have a ramp path.
+    #Other fields walk too when Walk to Fields is on and they have a ramp path,
+    #or when the cannon route to them missed this session (see cannonMissed).
     def walksToField(self, field):
         field = str(field).replace("_", " ").strip()
         return field == "mushroom" or (
-            self.setdat.get("walk_to_fields", False)
+            (self.setdat.get("walk_to_fields", False) or field in getattr(self, "walkFallbackFields", ()))
             and os.path.isfile(f"../paths/ramp_to_field/{field}.py")
         )
+
+    #A cannon route that misses its field once usually keeps missing: the glide timings suit some
+    #accounts and not others. Walk there for the rest of the session instead, when a walking route
+    #exists. A walk that misses too gives the cannon back. Returns True if the next try walks.
+    def cannonMissed(self, field, walked):
+        field = str(field).replace("_", " ").strip()
+        fallback = getattr(self, "walkFallbackFields", None)
+        if fallback is None:
+            fallback = self.walkFallbackFields = set()
+        if walked:
+            if field in fallback:
+                fallback.discard(field)
+                self.logger.webhook("", f"Walking to {field.title()} missed too; trying the cannon again", "orange")
+            return False
+        if not os.path.isfile(f"../paths/ramp_to_field/{field}.py"):
+            return False
+        fallback.add(field)
+        self.logger.webhook("", f"The cannon route to {field.title()} missed; walking there for the rest of this session", "orange")
+        return True
 
     #get ready for goToField: the cannon, or the foot of the ramp when the field is walked to
     def travelToField(self, field, context="Travel", resetIfAway=True, convertOnReset=False):

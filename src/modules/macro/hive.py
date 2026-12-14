@@ -787,10 +787,16 @@ class HiveMixin:
         )
         return slot if accepted else 0
 
+    # Pads in a row that showed no prompt at all before the search gives up: the walk from spawn
+    # missed the hive row, and walking pad to pad from there never reaches one.
+    HIVE_ROW_MISS_LIMIT = 2
+
     def moveToNextHiveSlot(self, slot, direction, excluded_slots=None):
         """Leave the current pad and stop when the next hive prompt appears."""
         excluded_slots = excluded_slots or set()
         claimed = 0
+        if getattr(self, "_hiveRowMisses", 0) >= self.HIVE_ROW_MISS_LIMIT:
+            return 0
         # Each prompt check reads the screen, so poll counts alone can run for minutes; a pad is
         # ~2.5s of walking, so a pad that has not shown a prompt by now will not.
         deadline = time.monotonic() + 10
@@ -811,10 +817,14 @@ class HiveMixin:
                     break
                 if time.monotonic() >= deadline:
                     self.logger.webhook("", f"Hive {slot} prompt not seen", "orange")
+                    self._hiveRowMisses = getattr(self, "_hiveRowMisses", 0) + 1
+                    if self._hiveRowMisses >= self.HIVE_ROW_MISS_LIMIT:
+                        self.logger.webhook("", "No hive prompts on the last pads; the player is off the hive row, so the search stops here", "orange")
                     break
                 if sys.platform == "win32":
                     self.keyboard.keyDown(direction, False)
                 if self.claimHivePromptVisible(walking=True):
+                    self._hiveRowMisses = 0
                     self.keyboard.keyUp("a", False)
                     self.keyboard.keyUp("d", False)
                     self.logger.webhook("", f"Hive {slot} detected as available", "light green")
@@ -823,6 +833,7 @@ class HiveMixin:
                     )
                     break
                 if self.occupiedHivePromptVisible(walking=True):
+                    self._hiveRowMisses = 0
                     self.logger.webhook("", f"Hive {slot} occupied", "dark brown")
                     break
                 time.sleep(0.01)
@@ -879,6 +890,7 @@ class HiveMixin:
         """Walk spawn → preferred hive, claim it, or scan neighboring pads if taken."""
         excluded_slots = set(excluded_slots or set())
         preferred_slot = max(1, min(6, int(preferred_slot)))
+        self._hiveRowMisses = 0
         self.logger.webhook("", f"Walking spawn → hive {preferred_slot} (check)", "light blue")
         self.spinToFaceHive()
         self.walkSpawnToHiveSlot(preferred_slot)
@@ -1006,6 +1018,7 @@ class HiveMixin:
         """
         excluded_slots = set(excluded_slots or set())
         preferred_slot = max(1, min(6, int(preferred_slot)))
+        self._hiveRowMisses = 0
         self.logger.webhook("", "Detecting Hive", "dark brown")
 
         # Face the hives before the camera changes, since the check reads the normal view.

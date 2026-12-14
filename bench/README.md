@@ -1,0 +1,52 @@
+# AI Gather replay bench
+
+Records what Fuzzy's AI Gather sees and does, then replays it offline to compare target pickers, with no game running.
+
+## 1. Record (Windows or Mac)
+- Double-click `bench/replay/record_replay.bat` (Windows) or `record_replay.command` (Mac). Each double-click turns recording on or off.
+- Run AI Gather as usual. Each gather writes a folder to `src/data/user/fuzzy_ai_replays/`:
+  - `meta.json`
+  - `events.jsonl`
+  - `frames/`: raw frames at 3 fps, JPEG quality 90, cut to the token crop the model reads (`meta.json` "frame_origin" says where it sat on screen; `"crop": false` keeps the whole screen). About 1–2 GB per hour.
+- Change the frame rate or format in `src/data/user/record_replay.json`, e.g. `{"fps": 5, "format": "png", "crop": false}`.
+
+## 2. Look at a recording
+```
+python -m bench.replay src/data/user/fuzzy_ai_replays
+```
+This prints scans/s, detections, inference ms (mean and p95), target changes, moves and dropped frames.
+
+## 3. Compare pickers
+```
+python -m bench.replay <recordings> --profile blue --profile blue-greedy [--values values_blue]
+```
+Fuzzy's own picker is always included as `fuzzy`. It runs `_find_best_token` taken straight from `settings/defaults/patterns/fuzzy_ai_gather.py`, so the baseline follows upstream. Add `--no-fuzzy` to drop it.
+
+The output has these columns:
+- **value / tokens:** collected in a simulated run. Value comes from the value table (`bench/profiles/values_*.yaml`), which is shared by every policy.
+- **station s:** seconds spent standing in a station. Mark Stations, Blooms and targets are places to stand in, not pickups: Fuzzy walks into one and stays. The value table can pay for that time under `stations_per_s`.
+- **walked / wasted:** tiles walked, and tiles spent on targets that expired or were dropped.
+- **same pick:** how often the policy picks the target the recording picked, on the recorded scans.
+- **sim bias:** how far the simulated Fuzzy run's token count is from the recorded run's. The recorded count is every token the real player's walk passed over, or that was last seen under the player. The simulator only sees tokens the real player's camera saw, and assumes lifetimes past that. On the first real recording (Pine Tree, 3 minutes) the bias was 0%, but on a later 4-minute Pine Tree run it was +89%, so treat it as rough.
+
+Profiles are YAML files in `bench/profiles/`. The weights are starting guesses: tune them on recordings.
+
+## Walk calibration (in the macro, not the bench)
+`src/modules/misc/move_calibration.py` corrects AI Gather walks that go too far or too short.
+- **How it measures:** Mark Stations stay put, so after each walk toward one, the next scan shows where the player really ended up.
+- **When it corrects:** after 5 such walks, it scales walks by the measured ratio, using the median of the last 15 and clamped to 0.6–1.6.
+- **What it prints:** a one-time line such as `[AI Gather] Walks toward Mark Stations go 1.38x the distance read from the screen...`. It doesn't touch the movespeed setting: on the Mac, travel walks landed right at the same setting, so the error is in AI Gather's distance reading.
+- **Where it keeps its state:** `src/data/user/move_calibration.json`. Samples expire after 30 minutes, since the ratio differed between Mac sessions (1.38, then 1.01). It starts over when the movespeed setting changes. Put `{"enabled": false}` there to turn it off.
+- **In recordings:** each move event has a `scale` field.
+
+## Without recordings
+```
+python -m bench.replay.synth /tmp/synth --seconds 120
+python -m bench.replay /tmp/synth --profile blue
+```
+
+## Tests
+```
+pip install pytest pyyaml
+python -m pytest tests
+```

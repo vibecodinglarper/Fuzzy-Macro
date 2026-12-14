@@ -1,0 +1,13 @@
+# Baseline for comparisons: nearest token wins, every class worth the same.
+name: blue-greedy
+weights:
+  default: 1.0
+scoring:
+  distance_offset: 0.3
+  distance_exp: 1.25
+  max_distance: 8.0
+  cluster_bonus: 0.0
+leash:
+  radius: 6.0
+  penalty: 0.35
+  hard: 8.5

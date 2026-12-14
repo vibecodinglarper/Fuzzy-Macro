@@ -1,0 +1,122 @@
+"""The replay bench: geometry, Fuzzy's picker lifted from the pattern, profiles and the simulator."""
+
+import json
+import math
+
+import pytest
+
+from bench.replay import __main__ as cli
+from bench.replay import geometry, sim
+from bench.replay.load import Session, find_sessions
+from bench.replay.pickers import Candidate, FuzzyPicker, ProfilePicker, load_pattern_picker
+from bench.replay.profile import load_profile, load_values
+from bench.replay.synth import make_session
+from modules.misc import ai_gather_common as agc
+
+
+@pytest.fixture(scope="module")
+def synthetic(tmp_path_factory):
+    path = make_session(tmp_path_factory.mktemp("synth"), seconds=40.0, seed=7)
+    return Session(path)
+
+
+def test_offset_box_round_trip():
+    capture = {"width": agc.ROBLOX_VIEWPORT_WIDTH, "height": agc.ROBLOX_VIEWPORT_HEIGHT}
+    runtime = {
+        "token_crop": agc.token_crop_for_capture(capture)["rect"],
+        "homography": agc.compute_homography(capture["width"], capture["height"]),
+    }
+    for tx, ty in [(0.0, 0.0), (2.5, -1.0), (-4.0, 3.0), (1.0, 5.0)]:
+        box = geometry.offset_to_box(runtime, tx, ty)
+        assert geometry.box_offset(runtime, box) == pytest.approx((tx, ty), abs=1e-3)
+
+
+def test_synthetic_runtime_maps_field_offsets():
+    runtime = geometry.synthetic_runtime(1.5, -2.0, {})
+    box = geometry.synthetic_box(4.0, 1.0)
+    assert geometry.box_offset(runtime, box) == pytest.approx((2.5, 3.0), abs=1e-6)
+
+
+def test_fuzzy_picker_is_lifted_from_the_pattern():
+    code, constants = load_pattern_picker()
+    assert "LABELS_TOKENS" in constants and len(constants["LABELS_TOKENS"]) >= 100
+    picker = FuzzyPicker({"width": 5, "size": 1.0})
+    near = Candidate("Haste", None, 0.9, 1.0, 0.0)
+    far = Candidate("Haste", None, 0.9, 4.0, 0.0)
+    assert picker.pick([far, near], (0.0, 0.0)) is near
+
+
+def test_missing_picker_function_is_reported(tmp_path):
+    pattern = tmp_path / "pattern.py"
+    pattern.write_text("def _find_best_token(runtime, detections):\n    return None\n")
+    with pytest.raises(RuntimeError, match="no longer defines"):
+        load_pattern_picker(pattern)
+
+
+def test_profile_picker_weights_and_ignore():
+    profile = load_profile("blue")
+    picker = ProfilePicker(profile)
+    boost = Candidate("Blue Boost", None, 0.9, 3.0, 0.0)
+    treat = Candidate("Treat", None, 0.9, 1.0, 0.0)
+    assert picker.pick([treat, boost], (0.0, 0.0)) is boost
+    picker.ignored.add("Blue Boost")
+    assert picker.pick([treat, boost], (0.0, 0.0)) is treat
+    assert picker.pick([Candidate("Treat", None, 0.9, 0.0, 9.5)], (0.0, 0.0)) is None  # past the hard leash
+
+
+def test_fuzzy_decision_replay_matches_recording(synthetic):
+    result = sim.decision_replay(synthetic, FuzzyPicker(synthetic.meta["pattern"]))
+    assert result["scans"] > 100
+    assert result["agree"] == result["scans"]
+
+
+def test_recorded_estimate_close_to_truth(synthetic):
+    truth = json.loads((synthetic.path / "synthetic_truth.json").read_text())["collected"]
+    values = load_values("values_blue")
+    estimate = sim.recorded_estimate(synthetic, sim.build_tracks(synthetic), values)
+    assert abs(estimate["collected"] - len(truth)) <= max(3, 0.2 * len(truth))
+
+
+def test_simulation_runs_every_policy(synthetic):
+    values = load_values("values_blue")
+    tracks = sim.build_tracks(synthetic)
+    for picker in (FuzzyPicker(synthetic.meta["pattern"]), ProfilePicker(load_profile("blue")), ProfilePicker(load_profile("blue-greedy"))):
+        row = sim.simulate(synthetic, picker, values, tracks=tracks)
+        assert row["collected"] > 0
+        assert row["walked"] > 0 and row["wasted"] <= row["walked"]
+        assert math.isfinite(row["value"])
+
+
+def test_cli_compares_profiles(synthetic, capsys):
+    cli.main([str(synthetic.path), "--profile", "blue", "--profile", "blue-greedy"])
+    out = capsys.readouterr().out
+    for name in ("recorded run", "fuzzy", "blue", "blue-greedy", "sim bias"):
+        assert name in out
+    assert find_sessions(synthetic.path.parent) == [synthetic.path]
+
+
+def test_stations_are_stood_in_not_collected():
+    from types import SimpleNamespace
+
+    from bench.replay import sim
+
+    scans = [{"t": i * 0.1, "pos": [0.0, 0.0], "detections": []} for i in range(101)]
+    session = SimpleNamespace(scans=scans, moves=[], meta={})
+    station = sim.Track(0, "Honey Mark Station", 85, 0.9, 2.0, 0.0, 0.0)
+    token = sim.Track(1, "Blue Boost", 7, 0.9, -3.0, 0.0, 0.0)
+    for tr in (station, token):
+        tr.last = tr.expires = 10.0
+    assert station.station and not token.station
+
+    class StationFirst:
+        name = "station-first"
+
+        def pick(self, candidates, pos):
+            return next((c for c in candidates if c.track.station), candidates[0])
+
+    values = {"default": 1.0, "stations_per_s": {"Honey Mark Station": 2.0}}
+    result = sim.simulate(session, StationFirst(), values, tracks=[station, token], params={"speed_tiles_per_s": 5.0})
+    assert result["collected"] == 0  # the station stays; the token was never chosen
+    assert 9.0 < result["station_s"] <= 10.0  # walked 1 tile into its radius, then stood
+    assert math.isclose(result["value"], 2.0 * result["station_s"], rel_tol=1e-6)
+    assert result["walked"] < 1.5

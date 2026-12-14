@@ -1,5 +1,6 @@
 import ctypes
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -145,6 +146,7 @@ def closeApp(app):
     except subprocess.TimeoutExpired:
         print("quit application timed out")
     deadline = time.monotonic() + 10
+    forced = False
     for pid in pids:
         while True:
             try:
@@ -152,7 +154,16 @@ def closeApp(app):
             except ProcessLookupError:
                 break
             if time.monotonic() >= deadline:
-                raise RuntimeError("{} did not exit. Close it before restarting the macro.".format(app))
+                # Roblox can ignore both quit and SIGTERM, so force the processes found above.
+                if forced:
+                    raise RuntimeError("{} did not exit. Close it before restarting the macro.".format(app))
+                forced = True
+                for stuck in pids:
+                    try:
+                        os.kill(stuck, signal.SIGKILL)
+                    except (ProcessLookupError, PermissionError):
+                        pass
+                deadline = time.monotonic() + 5
             time.sleep(0.1)
 
 def getWindowSize(windowName):
