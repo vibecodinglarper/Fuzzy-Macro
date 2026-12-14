@@ -347,6 +347,7 @@ class GatherMixin:
                     self.set_task_status(f"travelling_{field}", activity="travelling", field=field)
                 except Exception:
                     pass
+                walked = self.walksToField(field)
                 if not isHiveHubField and not self.travelToField(field, "Gathering", resetIfAway=False):
                     return
                 self.logger.webhook("",f"Travelling: {field.title()}, Attempt {i+1}", "light blue")
@@ -394,6 +395,8 @@ class GatherMixin:
                 if is_stopped():
                     return
                 self.logger.webhook("", "Failed to land in field", "red", "screen", ping_category="ping_critical_errors")
+                if not isHiveHubField:
+                    self.cannonMissed(field, walked)
                 self.reset()
         if not landedInField: #failed too many times
             return
