@@ -20,3 +20,9 @@ classes:
   Rage Token: 0.2
   Flame Fuel: 0.1
   Inferno Token: 0.1
+# Value per second of standing in a station (Fuzzy walks into these and stays). Guesses.
+stations_per_s:
+  Honey Mark Station: 0.5
+  Pollen Mark Station: 0.5
+  Festive Mark Station: 0.3
+  Precise Mark Station: 0.2

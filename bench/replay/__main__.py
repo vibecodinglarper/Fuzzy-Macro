@@ -90,18 +90,19 @@ def compare(sessions, pickers, values, sim_params=None):
     lines = []
     for session in sessions:
         tracks = sim.build_tracks(session, sim_params)
-        rows = [sim.recorded_estimate(session, tracks, values)]
+        rows = [sim.recorded_estimate(session, tracks, values, sim_params)]
         decisions = {}
         for picker in pickers:
             rows.append(sim.simulate(session, picker, values, tracks=tracks, params=sim_params))
             decisions[picker.name] = sim.decision_replay(session, picker)
-        lines.append(f"{session.path.name}: {len(tracks)} token tracks")
-        lines.append(f"  {'policy':<16}{'value':>8}{'tokens':>8}{'walked':>9}{'wasted':>9}{'idle s':>8}{'same pick':>11}")
+        stations = sum(1 for tr in tracks if tr.station)
+        lines.append(f"{session.path.name}: {len(tracks) - stations} token tracks, {stations} station tracks")
+        lines.append(f"  {'policy':<16}{'value':>8}{'tokens':>8}{'station s':>10}{'walked':>9}{'wasted':>9}{'idle s':>8}{'same pick':>11}")
         for row in rows:
             dec = decisions.get(row["policy"])
             agree = f"{100.0 * dec['agree'] / dec['scans']:.0f}%" if dec and dec["scans"] else "-"
             lines.append(
-                f"  {row['policy']:<16}{_fmt(row['value']):>8}{row['collected']:>8}{_fmt(row['walked']):>9}"
+                f"  {row['policy']:<16}{_fmt(row['value']):>8}{row['collected']:>8}{_fmt(row.get('station_s')):>10}{_fmt(row['walked']):>9}"
                 f"{_fmt(row['wasted']):>9}{_fmt(row['idle_s']):>8}{agree:>11}"
             )
         speed = next((row.get("speed") for row in rows if row.get("speed")), None)

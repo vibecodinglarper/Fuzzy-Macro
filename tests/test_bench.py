@@ -93,3 +93,30 @@ def test_cli_compares_profiles(synthetic, capsys):
     for name in ("recorded run", "fuzzy", "blue", "blue-greedy", "sim bias"):
         assert name in out
     assert find_sessions(synthetic.path.parent) == [synthetic.path]
+
+
+def test_stations_are_stood_in_not_collected():
+    from types import SimpleNamespace
+
+    from bench.replay import sim
+
+    scans = [{"t": i * 0.1, "pos": [0.0, 0.0], "detections": []} for i in range(101)]
+    session = SimpleNamespace(scans=scans, moves=[], meta={})
+    station = sim.Track(0, "Honey Mark Station", 85, 0.9, 2.0, 0.0, 0.0)
+    token = sim.Track(1, "Blue Boost", 7, 0.9, -3.0, 0.0, 0.0)
+    for tr in (station, token):
+        tr.last = tr.expires = 10.0
+    assert station.station and not token.station
+
+    class StationFirst:
+        name = "station-first"
+
+        def pick(self, candidates, pos):
+            return next((c for c in candidates if c.track.station), candidates[0])
+
+    values = {"default": 1.0, "stations_per_s": {"Honey Mark Station": 2.0}}
+    result = sim.simulate(session, StationFirst(), values, tracks=[station, token], params={"speed_tiles_per_s": 5.0})
+    assert result["collected"] == 0  # the station stays; the token was never chosen
+    assert 9.0 < result["station_s"] <= 10.0  # walked 1 tile into its radius, then stood
+    assert math.isclose(result["value"], 2.0 * result["station_s"], rel_tol=1e-6)
+    assert result["walked"] < 1.5
