@@ -10,8 +10,9 @@ After each walk toward a station, the next scan gives one sample of
     k = actual travel / commanded travel
 from  planned = k * commanded + leftover  (leftover = where the station is after the walk).
 Once there are MIN_SAMPLES, walks are scaled by 1/k (the median of the last WINDOW samples,
-clamped to K_RANGE). The value is kept in src/data/user/move_calibration.json and starts over when
-the movespeed setting changes. Set {"enabled": false} in that file to turn it off.
+clamped to K_RANGE), using samples from the last MAX_AGE_S only. The samples are kept in
+src/data/user/move_calibration.json and start over when the movespeed setting changes.
+Set {"enabled": false} in that file to turn it off.
 Every function here swallows its own errors, so calibration can never stop a gather.
 """
 
@@ -26,6 +27,9 @@ from pathlib import Path
 
 MIN_SAMPLES = 5
 WINDOW = 15
+# Samples older than this are dropped. On the Mac the ratio was 1.38 in one session and 1.01 in
+# another at the same settings, so a ratio learned in one session must not steer the next.
+MAX_AGE_S = 30 * 60
 K_RANGE = (0.6, 1.6)
 MIN_COMMANDED = 1.0        # tiles; shorter walks are too noisy to learn from
 MAX_EXTRA_WALKS = 4        # small walks after the measured one are added in; more than this, give up
@@ -60,7 +64,7 @@ def _load():
     global _state
     if _state is not None:
         return _state
-    state = {"enabled": True, "movespeed": None, "samples": [], "reported": False}
+    state = {"enabled": True, "movespeed": None, "samples": [], "times": [], "reported": False}
     try:
         path = state_file()
         if path.exists():
@@ -68,7 +72,14 @@ def _load():
             if isinstance(saved, dict):
                 state["enabled"] = bool(saved.get("enabled", True))
                 state["movespeed"] = saved.get("movespeed")
-                state["samples"] = [float(v) for v in saved.get("samples", []) if isinstance(v, (int, float))][-WINDOW:]
+                samples = saved.get("samples", [])
+                times = saved.get("times", [])
+                pairs = [
+                    (float(v), float(t)) for v, t in zip(samples, times)
+                    if isinstance(v, (int, float)) and isinstance(t, (int, float))
+                ][-WINDOW:]
+                state["samples"] = [v for v, _ in pairs]
+                state["times"] = [t for _, t in pairs]
                 state["reported"] = bool(saved.get("reported", False))
     except Exception:
         pass
@@ -84,6 +95,7 @@ def _save(state):
             "enabled": state["enabled"],
             "movespeed": state["movespeed"],
             "samples": [round(v, 4) for v in state["samples"]],
+            "times": [round(t, 1) for t in state["times"]],
             "ratio": round(_ratio(state), 4) if _ratio(state) else None,
             "reported": bool(state.get("reported")),
             "updated": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -100,9 +112,17 @@ def reset_state():
         _state = None
 
 
+def _drop_old(state, now=None):
+    cutoff = (time.time() if now is None else now) - MAX_AGE_S
+    keep = [i for i, t in enumerate(state["times"]) if t >= cutoff][-WINDOW:]
+    state["samples"] = [state["samples"][i] for i in keep]
+    state["times"] = [state["times"][i] for i in keep]
+
+
 def _ratio(state):
-    """Learned actual/commanded travel, or None until there are enough samples."""
-    samples = state["samples"][-WINDOW:]
+    """Learned actual/commanded travel, or None until there are enough recent samples."""
+    _drop_old(state)
+    samples = state["samples"]
     if len(samples) < MIN_SAMPLES:
         return None
     return min(max(statistics.median(samples), K_RANGE[0]), K_RANGE[1])
@@ -118,6 +138,7 @@ def walk_scale(movespeed=None):
             if movespeed is not None and state["movespeed"] is not None and movespeed != state["movespeed"]:
                 # the setting changed, so what was learned no longer applies
                 state["samples"] = []
+                state["times"] = []
                 state["reported"] = False
             if movespeed is not None:
                 state["movespeed"] = movespeed
@@ -197,7 +218,9 @@ def _measure(runtime, pending, detections, labels, offset_fn):
         return  # probably matched a different station
     with _lock:
         state = _load()
-        state["samples"] = (state["samples"] + [k])[-WINDOW:]
+        state["samples"].append(k)
+        state["times"].append(time.time())
+        _drop_old(state)
         ratio = _ratio(state)
         report = ratio is not None and abs(ratio - 1.0) > REPORT_DEVIATION and not state.get("reported")
         if report:

@@ -27,7 +27,7 @@ The output has these columns:
 - **station s:** seconds spent standing in a station. Mark Stations, Blooms and targets are places to stand in, not pickups: Fuzzy walks into one and stays. The value table can pay for that time under `stations_per_s`.
 - **walked / wasted:** tiles walked, and tiles spent on targets that expired or were dropped.
 - **same pick:** how often the policy picks the target the recording picked, on the recorded scans.
-- **sim bias:** how far the simulated Fuzzy run's token count is from the recorded run's. The recorded count is every token the real player's walk passed over, or that was last seen under the player. The simulator only sees tokens the real player's camera saw, and assumes lifetimes past that. On the first real recording (Pine Tree, 3 minutes) the bias was 0%; on short runs with few tokens it swings a lot.
+- **sim bias:** how far the simulated Fuzzy run's token count is from the recorded run's. The recorded count is every token the real player's walk passed over, or that was last seen under the player. The simulator only sees tokens the real player's camera saw, and assumes lifetimes past that. On the first real recording (Pine Tree, 3 minutes) the bias was 0%, but on a later 4-minute Pine Tree run it was +89%, so treat it as rough.
 
 Profiles are YAML files in `bench/profiles/`. The weights are starting guesses: tune them on recordings.
 
@@ -36,7 +36,7 @@ Profiles are YAML files in `bench/profiles/`. The weights are starting guesses: 
 - **How it measures:** Mark Stations stay put, so after each walk toward one, the next scan shows where the player really ended up.
 - **When it corrects:** after 5 such walks, it scales walks by the measured ratio, using the median of the last 15 and clamped to 0.6–1.6.
 - **What it prints:** a one-time line such as `[AI Gather] Walks toward Mark Stations go 1.38x the distance read from the screen...`. It doesn't touch the movespeed setting: on the Mac, travel walks landed right at the same setting, so the error is in AI Gather's distance reading.
-- **Where it keeps its state:** `src/data/user/move_calibration.json`. It starts over when the movespeed setting changes. Put `{"enabled": false}` there to turn it off.
+- **Where it keeps its state:** `src/data/user/move_calibration.json`. Samples expire after 30 minutes, since the ratio differed between Mac sessions (1.38, then 1.01). It starts over when the movespeed setting changes. Put `{"enabled": false}` there to turn it off.
 - **In recordings:** each move event has a `scale` field.
 
 ## Without recordings

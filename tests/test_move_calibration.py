@@ -93,6 +93,7 @@ def test_walk_tracked_scales_the_keys_not_the_position():
     state = mc._load()
     state["movespeed"] = 29
     state["samples"] = [1.25] * mc.MIN_SAMPLES
+    state["times"] = [mc.time.time()] * mc.MIN_SAMPLES
     runtime = {"current_x": 0.0, "current_y": 0.0, "movement_count": 0, "latest_target": None}
     keyboard = Keyboard()
     assert agc.walk_tracked(runtime, keyboard, 0.0, 4.0, "w", "s", "a", "d")
@@ -117,3 +118,16 @@ def test_report_prints_once_and_gives_no_movespeed_advice(capsys):
     assert out.count("[AI Gather]") == 1
     assert "movespeed setting (" not in out
     assert json.loads(mc.state_file().read_text())["reported"] is True
+
+
+def test_old_samples_expire(monkeypatch):
+    runtime = {}
+    clock = {"now": 1_000_000.0}
+    monkeypatch.setattr(mc.time, "time", lambda: clock["now"])
+    for i in range(mc.MIN_SAMPLES + 1):
+        _walk_and_measure(runtime, 1.38, (3.0, -2.0), float(i))
+    assert mc.walk_scale(29) < 1.0
+    clock["now"] += mc.MAX_AGE_S + 1  # a later session
+    assert mc.walk_scale(29) == 1.0
+    saved = json.loads(mc.state_file().read_text())
+    assert len(saved["times"]) == len(saved["samples"])
