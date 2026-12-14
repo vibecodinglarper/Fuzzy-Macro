@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from modules.misc import replay_log
+from modules.misc import move_calibration
 from modules.misc.modelManager import CoreMLModel, import_coreml
 
 try:
@@ -1787,6 +1788,7 @@ def next_scan_frame(runtime, scan_interval):
     else:
         runtime["token_last_frame_id"] = frame_id
     replay_log.note_frame(runtime, frame)
+    move_calibration.note_frame()
     return frame
 
 
@@ -1867,13 +1869,23 @@ def leash_metrics(width, size, field_drift_compensation, field_dimensions, hard_
     }
 
 
+def detection_offset(runtime, box):
+    """A model-space box's (tx, ty) tile offset from the player, as the patterns work it out."""
+    x1, y1, x2, y2 = box
+    center_x, center_y = model_point_to_capture(runtime, (x1 + x2) / 2.0, (y1 + y2) / 2.0)
+    return relative_distance(center_x, center_y, runtime["homography"])
+
+
 def walk_tracked(runtime, keyboard, tx, ty, tcfbkey, afcfbkey, tclrkey, afclrkey):
     """Walk the (tx, ty) tile offset and add it to the tracked position. Returns whether any key was walked."""
     moved = False
     runtime["movement_active"] = True
     started = time.time()
     pos_before = [runtime.get("current_x", 0.0), runtime.get("current_y", 0.0)]
-    segments = movement_segments(tx, ty, tcfbkey, afcfbkey, tclrkey, afclrkey)
+    target = runtime.get("latest_target")
+    scale = move_calibration.walk_scale(getattr(keyboard, "ws", None))
+    runtime[move_calibration.SCALE_KEY] = scale
+    segments = movement_segments(tx * scale, ty * scale, tcfbkey, afcfbkey, tclrkey, afclrkey)
     try:
         for segment_type, keys, distance in segments:
             if segment_type == "diagonal":
@@ -1887,7 +1899,10 @@ def walk_tracked(runtime, keyboard, tx, ty, tcfbkey, afcfbkey, tclrkey, afclrkey
             runtime["movement_count"] += 1
     finally:
         runtime["movement_active"] = False
-        replay_log.log_move(runtime, tx, ty, segments, started, time.time(), pos_before, moved)
+        ended = time.time()
+        if moved:
+            move_calibration.note_move(runtime, target, (tx, ty), (tx * scale, ty * scale), ended)
+        replay_log.log_move(runtime, tx, ty, segments, started, ended, pos_before, moved)
     return moved
 
 
@@ -2014,6 +2029,7 @@ def capture_origin(capture):
 def publish_live_overlay(runtime, enabled, detections, target, labels, ignored_tokens):
     """Show the current detections, target and sprinkler over the game when the overlay setting is on."""
     replay_log.log_scan(runtime, detections, target, labels)
+    move_calibration.note_scan(runtime, detections, labels, lambda box: detection_offset(runtime, box))
     if not enabled:
         return
     try:

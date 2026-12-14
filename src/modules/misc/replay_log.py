@@ -400,6 +400,7 @@ def log_move(runtime, tx, ty, segments, t0, t1, pos_before, moved):
             "pos_before": jsonable(pos_before),
             "pos_after": [jsonable(runtime.get("current_x", 0.0)), jsonable(runtime.get("current_y", 0.0))],
             "moved": bool(moved),
+            "scale": jsonable(runtime.get("last_walk_scale", 1.0)),
         })
     except Exception:
         pass
