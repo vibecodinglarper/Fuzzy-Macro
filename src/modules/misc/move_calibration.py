@@ -34,6 +34,8 @@ K_RANGE = (0.6, 1.6)
 MIN_COMMANDED = 1.0        # tiles; shorter walks are too noisy to learn from
 MAX_EXTRA_WALKS = 4        # small walks after the measured one are added in; more than this, give up
 MAX_LEFTOVER = 4.0         # tiles; a station farther off after the walk is probably another one
+MAX_ACROSS = 1.0           # tiles; walks drift little sideways (median 0.26 on the Mac), so a station
+                           # farther to the side than this is another detection, not this walk's end
 SCAN_DELAY_S = 0.05        # the first scan this long after a walk ends is the one that measures it
 MAX_SCAN_WAIT_S = 1.5      # give up on a walk if no scan follows it within this long
 REPORT_DEVIATION = 0.1     # say so once the learned scale is off by more than this
@@ -212,6 +214,9 @@ def _measure(runtime, pending, detections, labels, offset_fn):
     rx, ry = min(leftovers, key=lambda r: math.hypot(*r))
     px, py = pending["planned"]
     cx, cy = pending["commanded"]
+    length = math.hypot(px, py)
+    if length > 0 and abs(-rx * py / length + ry * px / length) > MAX_ACROSS:
+        return
     # planned - leftover = k * commanded, solved for k by least squares
     k = ((px - rx) * cx + (py - ry) * cy) / (cx * cx + cy * cy)
     if not (0.3 <= k <= 2.5):
