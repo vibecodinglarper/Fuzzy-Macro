@@ -18,10 +18,27 @@ def _percentile(values, pct):
     return ordered[index]
 
 
-def _target_key(target):
-    if not isinstance(target, dict):
+def _target_field(scan):
+    """The scan's target as (name, field x, field y), or None."""
+    target = scan.get("target")
+    if not isinstance(target, dict) or target.get("tx") is None:
         return None
-    return (target.get("name"), tuple(round(v, 1) for v in target.get("box") or []))
+    px, py = scan.get("pos") or (0.0, 0.0)
+    return (target.get("name"), px + target["tx"], py + target["ty"])
+
+
+def _count_switches(scans, same_radius=0.9):
+    """Times the target moved to a different token (not the same token seen from a new spot)."""
+    switches = 0
+    previous = None
+    for scan in scans:
+        current = _target_field(scan)
+        if previous is not None and current is not None:
+            if current[0] != previous[0] or math.hypot(current[1] - previous[1], current[2] - previous[2]) > same_radius:
+                switches += 1
+        if current is not None:
+            previous = current
+    return switches
 
 
 def summarise(session):
@@ -44,7 +61,7 @@ def summarise(session):
     inference = [scan["timing_ms"]["inference"] for scan in scans if isinstance(scan.get("timing_ms"), dict) and "inference" in scan["timing_ms"]]
     total = [scan["timing_ms"]["total"] for scan in scans if isinstance(scan.get("timing_ms"), dict) and "total" in scan["timing_ms"]]
     targets = [scan.get("target") for scan in scans]
-    switches = sum(1 for a, b in zip(targets, targets[1:]) if _target_key(a) != _target_key(b))
+    switches = _count_switches(scans)
     names = Counter(t.get("name") for t in targets if isinstance(t, dict))
     detections = sum(len(scan.get("detections") or []) for scan in scans)
     tiles = sum(math.hypot(m.get("tx") or 0.0, m.get("ty") or 0.0) for m in moves if m.get("moved"))
@@ -62,15 +79,71 @@ def summarise(session):
     return "\n".join(lines)
 
 
+def _fmt(value, digits=1):
+    return "-" if value is None else f"{value:.{digits}f}"
+
+
+def compare(sessions, pickers, values, sim_params=None):
+    """Decision replay and simulated collection for each picker over each session."""
+    from bench.replay import sim
+
+    lines = []
+    for session in sessions:
+        tracks = sim.build_tracks(session, sim_params)
+        rows = [sim.recorded_estimate(session, tracks, values)]
+        decisions = {}
+        for picker in pickers:
+            rows.append(sim.simulate(session, picker, values, tracks=tracks, params=sim_params))
+            decisions[picker.name] = sim.decision_replay(session, picker)
+        lines.append(f"{session.path.name}: {len(tracks)} token tracks")
+        lines.append(f"  {'policy':<16}{'value':>8}{'tokens':>8}{'walked':>9}{'wasted':>9}{'idle s':>8}{'same pick':>11}")
+        for row in rows:
+            dec = decisions.get(row["policy"])
+            agree = f"{100.0 * dec['agree'] / dec['scans']:.0f}%" if dec and dec["scans"] else "-"
+            lines.append(
+                f"  {row['policy']:<16}{_fmt(row['value']):>8}{row['collected']:>8}{_fmt(row['walked']):>9}"
+                f"{_fmt(row['wasted']):>9}{_fmt(row['idle_s']):>8}{agree:>11}"
+            )
+        speed = next((row.get("speed") for row in rows if row.get("speed")), None)
+        fuzzy = next((row for row in rows if row["policy"] == "fuzzy"), None)
+        if fuzzy and rows[0]["collected"]:
+            bias = 100.0 * (fuzzy["collected"] / rows[0]["collected"] - 1.0)
+            lines.append(f"  sim bias: Fuzzy's picker, simulated, collects {bias:+.0f}% vs the recorded run; compare policies with each other, not with the recording")
+        lines.append(f"  (simulated speed {_fmt(speed)} tiles/s; value uses the value table; 'same pick' = picks matching the recorded target)")
+    return "\n".join(lines)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", help="a replay session folder, or a folder of them")
+    parser.add_argument("--profile", action="append", default=[], help="movement profile (path or name in bench/profiles); repeat to compare")
+    parser.add_argument("--values", default="values_blue", help="value table for scoring runs (default: values_blue)")
+    parser.add_argument("--no-fuzzy", action="store_true", help="leave Fuzzy's own picker out of the comparison")
+    parser.add_argument("--pattern", default=None, help="pattern file to take Fuzzy's picker from (default: settings/defaults/patterns/fuzzy_ai_gather.py)")
+    parser.add_argument("--speed", type=float, default=None, help="simulated walk speed in tiles/s (default: measured)")
     args = parser.parse_args(argv)
-    sessions = find_sessions(args.path)
-    if not sessions:
+    paths = find_sessions(args.path)
+    if not paths:
         parser.error(f"no replay sessions in {args.path}")
-    for path in sessions:
-        print(summarise(Session(path)))
+    sessions = [Session(path) for path in paths]
+    for session in sessions:
+        print(summarise(session))
+    if not args.profile and args.no_fuzzy:
+        return
+    if args.profile or not args.no_fuzzy:
+        from bench.replay import pickers as pk
+        from bench.replay.profile import load_profile, load_values
+
+        values = load_values(args.values)
+        sim_params = {"speed_tiles_per_s": args.speed} if args.speed else None
+        print()
+        for session in sessions:
+            chosen = []
+            if not args.no_fuzzy:
+                kwargs = {"pattern_path": args.pattern} if args.pattern else {}
+                chosen.append(pk.FuzzyPicker(session.meta.get("pattern"), **kwargs))
+            chosen.extend(pk.ProfilePicker(load_profile(name)) for name in args.profile)
+            print(compare([session], chosen, values, sim_params))
 
 
 if __name__ == "__main__":

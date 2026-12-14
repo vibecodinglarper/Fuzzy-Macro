@@ -1,0 +1,22 @@
+# What a collected token is worth when the bench scores a run (shared by every policy, so A/B
+# comparisons are fair). Relative units, NOT honey. STARTING GUESSES for a blue hive: replace with
+# measured honey/hour effects once there are recordings.
+default: 1.0
+classes:
+  Blue Boost: 10
+  Token Link: 8
+  Focus: 6
+  Inspire Token: 6
+  Haste: 5
+  Melody: 5
+  Baby Love: 5
+  Pollen Haze: 4
+  Pulse: 4
+  Blue Bomb Sync: 4
+  Bomb: 2
+  Treat: 1
+  Blueberry: 1
+  Red Boost: 0.2
+  Rage Token: 0.2
+  Flame Fuel: 0.1
+  Inferno Token: 0.1
