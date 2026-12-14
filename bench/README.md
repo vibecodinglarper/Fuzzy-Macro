@@ -35,7 +35,7 @@ Profiles are YAML files in `bench/profiles/`. The weights are starting guesses: 
 `src/modules/misc/move_calibration.py` corrects AI Gather walks that go too far or too short.
 - **How it measures:** Mark Stations stay put, so after each walk toward one, the next scan shows where the player really ended up.
 - **When it corrects:** after 5 such walks, it scales walks by the measured ratio, using the median of the last 15 and clamped to 0.6–1.6.
-- **What it prints:** a one-time line such as `[AI Gather] Walks go 1.38x the planned distance...`, with the movespeed that would fit.
+- **What it prints:** a one-time line such as `[AI Gather] Walks toward Mark Stations go 1.38x the distance read from the screen...`. It doesn't touch the movespeed setting: on the Mac, travel walks landed right at the same setting, so the error is in AI Gather's distance reading.
 - **Where it keeps its state:** `src/data/user/move_calibration.json`. It starts over when the movespeed setting changes. Put `{"enabled": false}` there to turn it off.
 - **In recordings:** each move event has a `scale` field.
 

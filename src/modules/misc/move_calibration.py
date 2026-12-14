@@ -69,6 +69,7 @@ def _load():
                 state["enabled"] = bool(saved.get("enabled", True))
                 state["movespeed"] = saved.get("movespeed")
                 state["samples"] = [float(v) for v in saved.get("samples", []) if isinstance(v, (int, float))][-WINDOW:]
+                state["reported"] = bool(saved.get("reported", False))
     except Exception:
         pass
     _state = state
@@ -84,6 +85,7 @@ def _save(state):
             "movespeed": state["movespeed"],
             "samples": [round(v, 4) for v in state["samples"]],
             "ratio": round(_ratio(state), 4) if _ratio(state) else None,
+            "reported": bool(state.get("reported")),
             "updated": time.strftime("%Y-%m-%d %H:%M:%S"),
         }
         path.write_text(json.dumps(payload, indent=1), encoding="utf-8")
@@ -197,12 +199,16 @@ def _measure(runtime, pending, detections, labels, offset_fn):
         state = _load()
         state["samples"] = (state["samples"] + [k])[-WINDOW:]
         ratio = _ratio(state)
-        _save(state)
-        report = ratio is not None and abs(ratio - 1.0) > REPORT_DEVIATION and not state["reported"]
+        report = ratio is not None and abs(ratio - 1.0) > REPORT_DEVIATION and not state.get("reported")
         if report:
             state["reported"] = True
+        _save(state)
     runtime["move_calibration_ratio"] = ratio
     if report:
-        movespeed = state.get("movespeed")
-        hint = f" The movespeed setting ({movespeed:g}) looks off; about {movespeed * ratio:.0f} would fit." if isinstance(movespeed, (int, float)) else ""
-        print(f"[AI Gather] Walks go {ratio:.2f}x the planned distance, so they are now scaled by {1.0 / ratio:.2f}.{hint}")
+        # On the Mac the error came from reading distances off the screen, not the movespeed setting:
+        # travel walks were right at the same setting. So no movespeed advice here.
+        print(
+            f"[AI Gather] Walks toward Mark Stations go {ratio:.2f}x the distance read from the screen, "
+            f"so AI Gather walks are now scaled by {1.0 / ratio:.2f}. "
+            "Keep the movespeed setting that makes travel land in fields."
+        )

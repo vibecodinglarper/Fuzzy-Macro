@@ -107,3 +107,13 @@ def test_hooks_never_raise():
     mc.note_move(None, None, None, None, None)
     mc.note_scan(None, None, None, None)
     assert agc.detection_offset({"token_crop": (0, 0, 992, 480), "homography": np.eye(3)}, (0, 0, 10, 10)) == (5.0, -20.0)
+
+
+def test_report_prints_once_and_gives_no_movespeed_advice(capsys):
+    runtime = {}
+    for i in range(mc.MIN_SAMPLES + 4):
+        _walk_and_measure(runtime, 1.38, (3.0, -2.0), float(i))
+    out = capsys.readouterr().out
+    assert out.count("[AI Gather]") == 1
+    assert "movespeed setting (" not in out
+    assert json.loads(mc.state_file().read_text())["reported"] is True
