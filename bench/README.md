@@ -7,8 +7,8 @@ Records what Fuzzy's AI Gather sees and does, then replays it offline to compare
 - Run AI Gather as usual. Each gather writes a folder to `src/data/user/fuzzy_ai_replays/`:
   - `meta.json`
   - `events.jsonl`
-  - `frames/`: raw frames at 5 fps, JPEG.
-- Change the frame rate or format in `src/data/user/record_replay.json`, e.g. `{"fps": 5, "format": "png"}`.
+  - `frames/`: raw frames at 3 fps, JPEG quality 90, cut to the token crop the model reads (`meta.json` "frame_origin" says where it sat on screen; `"crop": false` keeps the whole screen). About 1.8 GB per hour.
+- Change the frame rate or format in `src/data/user/record_replay.json`, e.g. `{"fps": 5, "format": "png", "crop": false}`.
 
 ## 2. Look at a recording
 ```

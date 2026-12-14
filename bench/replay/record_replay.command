@@ -6,6 +6,6 @@ if [ -f record_replay.json ]; then
     rm record_replay.json
     echo "Replay recording is now OFF."
 else
-    printf '{"fps": 5, "format": "jpg", "jpg_quality": 95}\n' > record_replay.json
+    printf '{"fps": 3, "format": "jpg", "jpg_quality": 90, "crop": true}\n' > record_replay.json
     echo "Replay recording is now ON. Recordings go to src/data/user/fuzzy_ai_replays/"
 fi

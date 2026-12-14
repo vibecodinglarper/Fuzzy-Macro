@@ -7,7 +7,7 @@ if exist "%USERDIR%\record_replay.json" (
     del "%USERDIR%\record_replay.json"
     echo Replay recording is now OFF.
 ) else (
-    echo {"fps": 5, "format": "jpg", "jpg_quality": 95}> "%USERDIR%\record_replay.json"
+    echo {"fps": 3, "format": "jpg", "jpg_quality": 90, "crop": true}> "%USERDIR%\record_replay.json"
     echo Replay recording is now ON. Recordings go to src\data\user\fuzzy_ai_replays\
 )
 pause

@@ -63,7 +63,7 @@ def test_off_without_control_file(replay_root):
 
 
 def test_session_round_trip(replay_root):
-    (replay_root / "record_replay.json").write_text(json.dumps({"fps": 1000, "format": "png"}))
+    (replay_root / "record_replay.json").write_text(json.dumps({"fps": 1000, "format": "png", "crop": False}))
     runtime = agc.get_runtime_state(None, "_fuzzy_ai_gather_state", "_STATE", {"_STATE": _runtime(), **_pattern_globals()})
 
     frame = np.random.default_rng(0).integers(0, 255, (732, 1364, 4), dtype=np.uint8)
@@ -110,12 +110,28 @@ def test_frame_rate_cap(replay_root):
     (replay_root / "record_replay.json").write_text(json.dumps({"fps": 0.5}))
     runtime = _runtime()
     for _ in range(3):
-        replay_log.note_frame(runtime, np.zeros((10, 10, 3), np.uint8))
+        replay_log.note_frame(runtime, np.zeros((732, 1364, 3), np.uint8))
         agc.publish_live_overlay(runtime, False, [], None, {}, set())
     replay_log.close(runtime)
     session = Session(find_sessions(replay_root / "fuzzy_ai_replays")[0])
     assert [bool(scan["frame"]) for scan in session.scans] == [True, False, False]
     assert session.scans[0]["frame"].endswith(".jpg")
+
+
+def test_frames_cut_to_token_crop(replay_root):
+    (replay_root / "record_replay.json").write_text(json.dumps({"fps": 1e9, "format": "png"}))
+    runtime = _runtime()
+    frame = np.random.default_rng(1).integers(0, 255, (732, 1364, 3), dtype=np.uint8)
+    replay_log.note_frame(runtime, frame)
+    agc.publish_live_overlay(runtime, False, [], None, {}, set())
+    replay_log.note_frame(runtime, np.zeros((100, 100, 3), np.uint8))  # too small for the crop: skipped
+    agc.publish_live_overlay(runtime, False, [], None, {}, set())
+    replay_log.close(runtime)
+    session = Session(find_sessions(replay_root / "fuzzy_ai_replays")[0])
+    assert session.meta["frame_origin"] == [186, 128]
+    assert np.array_equal(session.load_frame(session.scans[0]), frame[128:608, 186:1178])
+    assert session.scans[1]["frame"] is None
+    assert session.events[-1]["dropped_frames"] == 1
 
 
 def test_start_runtime_keeps_pattern_settings(replay_root):

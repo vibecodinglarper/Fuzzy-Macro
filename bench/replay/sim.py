@@ -23,6 +23,7 @@ from bench.replay.pickers import Candidate
 DEFAULT_SIM = {
     "collect_radius": 0.9,       # tiles; the player picks a token up within this distance
     "assoc_radius": 0.9,         # tiles; sightings closer than this are the same token
+    "assoc_per_tile": 0.0,       # extra match radius per tile of distance from the player
     "assoc_gap_s": 1.0,          # seconds a token may go unseen and still be the same track
     "min_sightings": 2,          # drop one-frame detections
     "lifetime_s": 8.0,           # assumed lifetime when the recording can't show the end
@@ -86,7 +87,8 @@ def build_tracks(session, params=None):
             tx, ty = geometry.box_offset(runtime, det["box"])
             fx, fy = px + tx, py + ty
             best = None
-            best_d = params["assoc_radius"]
+            # far detections jitter more on the field, so the match radius grows with distance
+            best_d = params["assoc_radius"] + params["assoc_per_tile"] * math.hypot(tx, ty)
             for tr in open_tracks:
                 if tr.name != name or tr.id in claimed:
                     continue

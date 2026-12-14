@@ -7,7 +7,9 @@ A replay session is a folder under src/data/user/fuzzy_ai_replays/ holding
   frames/       raw captured frames (no overlay), referenced by the scan events
 
 Recording is off unless src/data/user/record_replay.json exists or FUZZY_RECORD_REPLAY=1 is set.
-The JSON file may set {"fps": 5, "format": "jpg", "jpg_quality": 95}. Every hook here swallows
+The JSON file may set {"fps": 3, "format": "jpg", "jpg_quality": 90, "crop": true}. With crop on
+(the default) a frame keeps only the token crop the model reads; meta.json "frame_origin" says
+where it sat on the screen. Every hook here swallows
 its own errors, so a recording problem can never stop a gather.
 """
 
@@ -34,9 +36,9 @@ except Exception:
     np = None
 
 FORMAT_VERSION = 1
-DEFAULT_FPS = 5.0
+DEFAULT_FPS = 3.0
 DEFAULT_FORMAT = "jpg"
-DEFAULT_JPG_QUALITY = 95
+DEFAULT_JPG_QUALITY = 90
 MAX_PENDING_FRAMES = 16
 RUNTIME_KEY = "_replay_session"
 GLOBALS_KEY = "_replay_pattern_globals"
@@ -77,6 +79,7 @@ def load_config():
         "fps": max(float(config.get("fps", DEFAULT_FPS)), 0.1),
         "format": fmt if fmt in ("jpg", "png") else DEFAULT_FORMAT,
         "jpg_quality": int(config.get("jpg_quality", DEFAULT_JPG_QUALITY)),
+        "crop": bool(config.get("crop", True)),
     }
 
 
@@ -170,6 +173,7 @@ class ReplaySession:
         self.dropped_frames = 0
         self.scan_count = 0
         self.closed = False
+        self._crop = _frame_crop(runtime.get("token_crop")) if config.get("crop", True) else None
         self._write_meta(runtime, pattern_globals)
         self._thread = threading.Thread(target=self._writer, name="replay-writer", daemon=True)
         self._thread.start()
@@ -187,6 +191,8 @@ class ReplaySession:
             "git_commit": _git_commit(),
             "config": self.config,
             "capture": {"width": capture.get("width"), "height": capture.get("height"), "backend": capture.get("backend")},
+            # frames are cut from the screen at this (left, top), or are the whole screen when None
+            "frame_origin": list(self._crop[:2]) if self._crop else None,
             "runtime": {
                 key: jsonable(runtime.get(key))
                 for key in (
@@ -254,6 +260,12 @@ class ReplaySession:
             return None
         if now - self._last_frame_time < 1.0 / self.config["fps"]:
             return None
+        if self._crop:
+            left, top, width, height = self._crop
+            if frame.shape[0] < top + height or frame.shape[1] < left + width:
+                # the crop doesn't fit this frame, so the saved picture would not match frame_origin
+                self.dropped_frames += 1
+                return None
         with self._pending_lock:
             if self._pending_frames >= MAX_PENDING_FRAMES:
                 self.dropped_frames += 1
@@ -262,6 +274,8 @@ class ReplaySession:
         self._last_frame_time = now
         self._frame_index += 1
         name = f"{self._frame_index:06d}.{self.config['format']}"
+        if self._crop:
+            frame = frame[top:top + height, left:left + width]
         self._queue.put(("frame", (name, frame.copy())))
         return name
 
@@ -280,6 +294,17 @@ class ReplaySession:
         self._queue.put(None)
         if wait:
             self._thread.join(timeout=10.0)
+
+
+def _frame_crop(token_crop):
+    """The token crop as whole (left, top, width, height) pixels, or None when it isn't usable."""
+    try:
+        left, top, width, height = (int(round(float(v))) for v in token_crop)
+    except Exception:
+        return None
+    if left < 0 or top < 0 or width <= 0 or height <= 0:
+        return None
+    return left, top, width, height
 
 
 # --- Hooks called from ai_gather_common ---
