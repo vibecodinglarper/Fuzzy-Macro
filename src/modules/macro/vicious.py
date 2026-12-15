@@ -463,7 +463,6 @@ class ViciousMixin:
 
 
     def _loadViciousModel(self):
-        import cv2
         from modules.misc.modelManager import MODEL_DIR, VICIOUS_MODEL, ensure_missing_models
         import os
 
