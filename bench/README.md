@@ -45,6 +45,16 @@ python -m bench.replay.walks <recordings>
 ```
 For every walk toward a Mark Station that a later scan measured, this prints the leftover offset (along and across the walk) and the walk scale k, the same thing the macro's walk calibration learns. k above 1 means walks go too far. Walks that end more than 1 tile to the side of their station are listed but left out.
 
+## Compare inference backends (GPU vs CPU)
+```
+python -m bench.replay.infer <recordings or a folder of images> --backend opencv --backend directml
+python -m bench.replay.infer --synthetic 20 --model sprinkler_detection_standard.onnx --threshold 0.02
+python -m bench.replay.infer --synthetic 5 --backend directml --clients 2
+```
+Re-runs a model (`--model`, default the token model) on recorded frames with each backend: `opencv` (OpenCV DNN, the old Windows path), `ort-cpu` and `directml` (ONNX Runtime on the GPU, `src/modules/misc/ort_backend.py`). It prints ms per frame, then how far each backend's raw output and detections are from the first one's. `--clients N` runs N processes on the GPU at once, like N Roblox clients each with its own macro. `--synthetic N` uses random frames: timings are real, but random frames give few detections to compare.
+
+In the macro, **Config → Other → AI Inference** picks the backend (Auto / GPU / CPU) and the Max model FPS. On a Mac nothing changes: Core ML is used as before.
+
 ## Without recordings
 ```
 python -m bench.replay.synth /tmp/synth --seconds 120

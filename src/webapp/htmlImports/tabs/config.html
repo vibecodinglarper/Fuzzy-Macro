@@ -700,6 +700,28 @@
         },
       ]);
       document.getElementById("ai_detection_overlay").setAttribute("aria-label", "Show AI detections over Roblox");
+      buildStandardContainer(parentOther, "AI Inference", "", [
+        {
+          id: "inference_backend",
+          title: "Inference backend",
+          desc: "Where the AI detection models run. Auto uses the graphics card through DirectML on Windows when it's installed, and the CPU otherwise. On a Mac, Core ML is used either way. Applies from the next gather.",
+          type: {
+            name: "dropdown",
+            data: [
+              { label: "Auto", value: "auto" },
+              { label: "GPU", value: "gpu" },
+              { label: "CPU", value: "cpu" },
+            ],
+            triggerFunction: saveGeneralTriggerFunction,
+          },
+        },
+        {
+          id: "max_model_fps",
+          title: "Max model FPS",
+          desc: "Most times per second each model runs on the graphics card, so several Roblox windows can share it. 0 means no limit. Applies from the next gather.",
+          type: { name: "textbox", inputType: "int", triggerFunction: saveGeneralTriggerFunction },
+        },
+      ]);
       buildStandardContainer(parentOther, "Beesmas", "", [
         {
           id: "beesmas_override",

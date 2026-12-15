@@ -39,7 +39,10 @@ if errorlevel 1 (
 if errorlevel 1 goto :failed
 :: Every OpenCV package shares the cv2 module, so keep only the one installed below.
 "%PYTHON_EXE%" -m pip uninstall -y opencv-python opencv-contrib-python opencv-python-headless opencv-contrib-python-headless
-"%PYTHON_EXE%" -m pip install --prefer-binary --default-timeout=100 "numpy<2" "opencv-python-headless<4.11" onnxruntime pyautogui pydirectinput mss pillow discord-webhook discord.py aiohttp==3.10.5 pypresence fuzzywuzzy python-Levenshtein "pyscreeze<0.1.29" gevent eel requests pynput psutil certifi
+:: onnxruntime-directml runs the AI models on the graphics card (and has the CPU provider too). It shares the
+:: onnxruntime module with the CPU-only package, and having both breaks the import, so remove that one first.
+"%PYTHON_EXE%" -m pip uninstall -y onnxruntime
+"%PYTHON_EXE%" -m pip install --prefer-binary --default-timeout=100 "numpy<2" "opencv-python-headless<4.11" onnxruntime-directml pyautogui pydirectinput mss pillow discord-webhook discord.py aiohttp==3.10.5 pypresence fuzzywuzzy python-Levenshtein "pyscreeze<0.1.29" gevent eel requests pynput psutil certifi
 if errorlevel 1 goto :failed
 
 :: Text reading runs on onnxruntime, which needs the Microsoft Visual C++ runtime. Windows doesn't always have it.

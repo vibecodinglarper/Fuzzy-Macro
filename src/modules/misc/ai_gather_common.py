@@ -863,7 +863,8 @@ def load_onnx_model(model_path):
     if cv2 is None:
         raise RuntimeError("OpenCV is required for ONNX AI gathering.")
 
-    model = cv2.dnn.readNetFromONNX(str(model_path))
+    from modules.misc import ort_backend  # DirectML on Windows when available, else OpenCV DNN
+    model = ort_backend.read_net(model_path)
     # OpenCV runs an end2end export's TopK step wrongly (boxes come out scrambled), so those
     # models are read at their raw head and decode_detections does the top-k. The head's layer
     # name is the "output" for ONNX models; None means run the whole network.
