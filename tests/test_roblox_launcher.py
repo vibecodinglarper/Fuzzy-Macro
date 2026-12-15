@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from modules.misc import roblox_launcher as launcher
@@ -54,3 +56,14 @@ def test_a_failed_start_falls_back_to_the_default_app(opened, monkeypatch):
     monkeypatch.setattr(launcher.subprocess, "Popen", fail)
     launcher.open_link(LINK)
     assert opened == [("default", LINK)]
+
+
+def test_performance_stats_reads_the_newest_settings_file(tmp_path):
+    assert not launcher.performance_stats_visible(str(tmp_path))
+    old, new = tmp_path / "GlobalBasicSettings_12.xml", tmp_path / "GlobalBasicSettings_13.xml"
+    old.write_text('<bool name="PerformanceStatsVisible">false</bool>')
+    new.write_text('<bool name="PerformanceStatsVisible">true</bool>')
+    os.utime(old, (1, 1))
+    assert launcher.performance_stats_visible(str(tmp_path))
+    os.utime(new, (0, 0))
+    assert not launcher.performance_stats_visible(str(tmp_path))
