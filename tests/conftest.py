@@ -1,10 +1,14 @@
+import os
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-for path in (ROOT, ROOT / "src"):
+SRC = ROOT / "src"
+for path in (ROOT, SRC):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
+# The macro reads ./data files at import, so run from src/.
+os.chdir(SRC)
 
 import pytest
 
