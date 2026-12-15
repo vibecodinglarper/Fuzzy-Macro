@@ -192,6 +192,7 @@ class macro(
         self.lastSproutBeanLimitLog = 0
 
         self.isGathering = False
+        self.hiveClaimMisses = 0
         # The quest menu can stay open between a scan and the work it chose. The step counts
         # scroll notches from the top, and each giver's step is where its quest was last seen.
         self.questMenuOpen = False
@@ -292,7 +293,8 @@ class macro(
         """State derived from settings, rebuilt whenever settings reload."""
         self.collectCooldowns = {k: v[2] for k, v in mergedCollectData.items()}
         self.collectCooldowns["sticker_printer"] = 1*60*60
-        self.enableNightDetection = bool(self.setdat["stinger_hunt"] or self.setdat.get("moon_sprouts_enable", False))
+        self.enableNightDetection = bool(self.setdat["stinger_hunt"] or self.setdat.get("moon_sprouts_enable", False)
+                                         or self.setdat.get("fireflies", False))
         #fields vic can appear in, filtered to the ones the player enabled
         vicFields = ["pepper", "mountain top", "rose", "cactus", "spider"]
         self.vicFields = [x for x in vicFields if self.setdat["stinger_{}".format(x.replace(" ","_"))]]
