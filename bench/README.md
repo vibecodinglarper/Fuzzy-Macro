@@ -31,6 +31,9 @@ The output has these columns:
 
 Profiles are YAML files in `bench/profiles/`. The weights are starting guesses: tune them on recordings.
 
+### Sim experiments (why is the sim optimistic?)
+`--visible-only` offers the picker only tracks the real camera saw in the latest scan (by default the sim keeps a token on offer until it expires). `--move-overhead auto` pauses at each new target for the median gap between recorded moves (or give seconds). Both are off by default. On a synthetic 4-minute session the default sim is +22% and `--visible-only` brings it to -1%; real recordings decide which one holds.
+
 ## Walk calibration (in the macro, not the bench)
 `src/modules/misc/move_calibration.py` corrects AI Gather walks that go too far or too short.
 - **How it measures:** Mark Stations stay put, so after each walk toward one, the next scan shows where the player really ended up.

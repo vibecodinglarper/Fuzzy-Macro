@@ -122,6 +122,8 @@ def main(argv=None):
     parser.add_argument("--no-fuzzy", action="store_true", help="leave Fuzzy's own picker out of the comparison")
     parser.add_argument("--pattern", default=None, help="pattern file to take Fuzzy's picker from (default: settings/defaults/patterns/fuzzy_ai_gather.py)")
     parser.add_argument("--speed", type=float, default=None, help="simulated walk speed in tiles/s (default: measured)")
+    parser.add_argument("--visible-only", action="store_true", help="sim: offer the picker only tracks seen in the latest real scan")
+    parser.add_argument("--move-overhead", default=None, help="sim: pause at each new target, in seconds, or 'auto' to measure it from the recording")
     args = parser.parse_args(argv)
     paths = find_sessions(args.path)
     if not paths:
@@ -136,7 +138,14 @@ def main(argv=None):
         from bench.replay.profile import load_profile, load_values
 
         values = load_values(args.values)
-        sim_params = {"speed_tiles_per_s": args.speed} if args.speed else None
+        sim_params = {}
+        if args.speed:
+            sim_params["speed_tiles_per_s"] = args.speed
+        if args.visible_only:
+            sim_params["visible_only"] = True
+        if args.move_overhead:
+            sim_params["move_overhead_s"] = args.move_overhead if args.move_overhead == "auto" else float(args.move_overhead)
+        sim_params = sim_params or None
         print()
         for session in sessions:
             chosen = []

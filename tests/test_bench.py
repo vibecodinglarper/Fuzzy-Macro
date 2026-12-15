@@ -87,6 +87,23 @@ def test_simulation_runs_every_policy(synthetic):
         assert math.isfinite(row["value"])
 
 
+def test_sim_experiments_only_lower_collection(synthetic):
+    # Not a law of the sim (fewer options can, in principle, pick better); a fixed-seed check
+    # that both experiments take tokens away from the optimistic default as intended.
+    values = load_values("values_blue")
+    tracks = sim.build_tracks(synthetic)
+    picker = FuzzyPicker(synthetic.meta["pattern"])
+    base = sim.simulate(synthetic, picker, values, tracks=tracks)
+    visible = sim.simulate(synthetic, picker, values, tracks=tracks, params={"visible_only": True})
+    paused = sim.simulate(synthetic, picker, values, tracks=tracks, params={"move_overhead_s": 1.0})
+    auto = sim.simulate(synthetic, picker, values, tracks=tracks, params={"move_overhead_s": "auto"})
+    assert visible["collected"] <= base["collected"]
+    assert paused["collected"] <= base["collected"]
+    assert paused["walked"] <= base["walked"]
+    assert auto["collected"] >= 0
+    assert sim.measured_move_overhead(synthetic) >= 0.0
+
+
 def test_cli_compares_profiles(synthetic, capsys):
     cli.main([str(synthetic.path), "--profile", "blue", "--profile", "blue-greedy"])
     out = capsys.readouterr().out

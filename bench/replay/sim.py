@@ -44,11 +44,14 @@ DEFAULT_SIM = {
     "left_view_distance": 5.5,   # a track that ends this far from the real player left the view
     "step_s": 0.05,
     "speed_tiles_per_s": None,   # None = measure from the recording's moves
+    # Experiments for the sim's optimism (off by default, so earlier numbers don't change):
+    "visible_only": False,       # offer the picker only tracks the real camera saw in the latest scan
+    "move_overhead_s": None,     # pause at each new target (stop and scan); "auto" = measured, or seconds
 }
 
 
 class Track:
-    __slots__ = ("id", "name", "class_id", "confidence", "x", "y", "first", "last", "sightings", "collected_in_recording", "expires", "station", "last_x", "last_y", "last_rel", "_sx", "_sy")
+    __slots__ = ("id", "name", "class_id", "confidence", "x", "y", "first", "last", "sightings", "collected_in_recording", "expires", "station", "last_x", "last_y", "last_rel", "_sx", "_sy", "seen")
 
     def __init__(self, track_id, name, class_id, confidence, x, y, t):
         self.id = track_id
@@ -68,9 +71,11 @@ class Track:
         self.last_x = x
         self.last_y = y
         self.last_rel = None
+        self.seen = {t}  # scan times the real camera saw it
 
     def add(self, x, y, t, confidence):
         self.sightings += 1
+        self.seen.add(t)
         self._sx += x
         self._sy += y
         self.x = self._sx / self.sightings
@@ -188,6 +193,13 @@ def measured_speed(session):
     return statistics.median(speeds) if speeds else None
 
 
+def measured_move_overhead(session):
+    """Median pause between one move ending and the next starting (scan and decide), in seconds."""
+    moves = sorted((m for m in session.moves if m.get("t0") is not None and m.get("t1") is not None), key=lambda m: m["t0"])
+    gaps = [b["t0"] - a["t1"] for a, b in zip(moves, moves[1:]) if 0.0 <= b["t0"] - a["t1"] <= 2.0]
+    return statistics.median(gaps) if gaps else 0.0
+
+
 def token_value(values, name):
     classes = values.get("classes", {}) or {}
     return float(classes.get(name, values.get("default", 1.0)))
@@ -243,6 +255,10 @@ def simulate(session, picker, values, tracks=None, params=None):
     start = _scan_time(scans[0])
     end = _scan_time(scans[-1])
     replan_times = sorted({_scan_time(scan) for scan in scans})
+    overhead = params.get("move_overhead_s")
+    overhead = measured_move_overhead(session) if overhead == "auto" else float(overhead or 0.0)
+    visible_only = bool(params.get("visible_only"))
+    paused_until = None
 
     x = y = 0.0
     collected = set()
@@ -265,17 +281,29 @@ def simulate(session, picker, values, tracks=None, params=None):
             target = None
             replan = True
         if replan or target is None:
+            latest_scan = replan_times[replan_index - 1] if replan_index else None
             candidates = [
                 Candidate(tr.name, tr.class_id, tr.confidence, tr.x - x, tr.y - y, age=t - tr.first, track=tr)
                 for tr in tracks
                 if tr.id not in collected and tr.first <= t <= tr.expires and math.hypot(tr.x - x, tr.y - y) <= params["view_radius"]
+                and (not visible_only or latest_scan in tr.seen)
             ]
             chosen = picker.pick(candidates, (x, y)) if candidates else None
             new_target = chosen.track if chosen is not None else None
             if target is not None and new_target is not target:
                 wasted += leg
                 leg = 0.0
+            if overhead and new_target is not None and new_target is not target:
+                paused_until = t + overhead  # the macro stops and scans before each new move
             target = new_target
+
+        if paused_until is not None and t < paused_until:
+            here = _stations_here(stations, t, x, y, params["station_radius"])
+            if here:
+                station_s += step
+                value += step * sum(station_value(values, name) for name in here)
+            t += step
+            continue
 
         in_target_station = target is not None and target.station and math.hypot(target.x - x, target.y - y) <= params["station_radius"]
         if in_target_station:
