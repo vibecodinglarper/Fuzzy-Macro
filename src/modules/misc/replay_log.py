@@ -169,7 +169,7 @@ class ReplaySession:
         self._pending_frames = 0
         self._pending_lock = threading.Lock()
         self._frame_index = 0
-        self._last_frame_time = 0.0
+        self._last_frame_time = None
         self.dropped_frames = 0
         self.scan_count = 0
         self.closed = False
@@ -258,7 +258,10 @@ class ReplaySession:
         """Queue the frame when the frame rate allows it. Returns its file name, or None."""
         if self.closed or np is None or not isinstance(frame, np.ndarray):
             return None
-        if now - self._last_frame_time < 1.0 / self.config["fps"]:
+        # The rate limit runs on perf_counter: on Windows time.time() can repeat between two
+        # calls, which made a frame look too soon after the previous one.
+        clock = time.perf_counter()
+        if self._last_frame_time is not None and clock - self._last_frame_time < 1.0 / self.config["fps"]:
             return None
         if self._crop:
             left, top, width, height = self._crop
@@ -271,7 +274,7 @@ class ReplaySession:
                 self.dropped_frames += 1
                 return None
             self._pending_frames += 1
-        self._last_frame_time = now
+        self._last_frame_time = clock
         self._frame_index += 1
         name = f"{self._frame_index:06d}.{self.config['format']}"
         if self._crop:
