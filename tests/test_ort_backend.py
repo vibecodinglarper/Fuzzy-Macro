@@ -1,4 +1,4 @@
-import time
+import math
 from pathlib import Path
 
 import numpy as np
@@ -34,8 +34,22 @@ class FakeSession:
         return [_Arg("output0", list(self.output.shape))]
 
     def run(self, names, feeds):
-        self.runs.append(time.perf_counter())
+        self.runs.append(ort_backend.time.perf_counter())
         return [self.output]
+
+
+class FakeClock:
+    """Replaces the time module in ort_backend, so machine load can't change the pacing tests."""
+
+    def __init__(self, tick):
+        self.now = 100.0
+        self.tick = tick
+
+    def perf_counter(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += math.ceil(seconds / self.tick) * self.tick
 
 
 def _end2end_rows():
@@ -74,14 +88,29 @@ def test_classic_output_passes_through_unchanged():
     assert np.array_equal(net.forward(), raw)
 
 
-def test_max_fps_spaces_out_runs():
+@pytest.mark.parametrize("tick", [0.0001, 0.0156])  # a fine timer, and Windows' coarse sleep
+def test_max_fps_spaces_out_runs(monkeypatch, tick):
+    monkeypatch.setattr(ort_backend, "time", FakeClock(tick))
     session = FakeSession(np.zeros((1, 6, 4)))
     net = ort_backend.OrtNet("model.onnx", max_fps=50, session=session)
     net.setInput(np.zeros((1, 3, 8, 8)))
-    for _ in range(11):
+    for _ in range(101):
         net.forward()
-    mean_gap = (session.runs[-1] - session.runs[0]) / 10
-    assert 0.019 <= mean_gap <= 0.03  # 1/50 s on average, even with a coarse sleep timer
+    mean_gap = (session.runs[-1] - session.runs[0]) / 100
+    assert mean_gap == pytest.approx(1 / 50, abs=0.0005)
+
+
+def test_max_fps_does_not_burst_after_a_stall(monkeypatch):
+    clock = FakeClock(0.0001)
+    monkeypatch.setattr(ort_backend, "time", clock)
+    session = FakeSession(np.zeros((1, 6, 4)))
+    net = ort_backend.OrtNet("model.onnx", max_fps=50, session=session)
+    net.setInput(np.zeros((1, 3, 8, 8)))
+    net.forward()
+    clock.now += 1.0
+    net.forward()
+    net.forward()
+    assert session.runs[2] - session.runs[1] >= 0.0199
 
 
 def test_cpu_provider_only_is_reported():
