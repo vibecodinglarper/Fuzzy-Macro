@@ -236,6 +236,15 @@ def test_a_recording_replays_the_same_keys(monkeypatch):
     assert sent[-1] == ("up", "w") and "recorded at 25" in player.messages[-1]
 
 
+def test_only_turns_before_the_cannon_are_hurried():
+    tap = [("down", "."), ("wait", 0.1), ("up", "."), ("wait", 0.4)]
+    launch = [("down", "e"), ("wait", 0.1), ("up", "e"), ("wait", 0.8), *tap]
+    assert masks_module.splitLeadIn(tap * 3 + launch) == ([".", ".", "."], launch)
+    for first in ([("down", "w"), ("wait", 1), ("up", "w")], [("use", "gumdrops")]):
+        assert masks_module.splitLeadIn(first + tap + launch) == ([], first + tap + launch)
+    assert masks_module.splitLeadIn(tap) == ([], tap)
+
+
 def _press(recorder, *names):
     from types import SimpleNamespace
 

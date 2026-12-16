@@ -19,6 +19,20 @@ HIVE_STARTS = ("demon",)  # their shops are left of the hives, so these routes d
 HIVE_SPACING = 9.2  # tiles between hive slots
 
 
+def splitLeadIn(steps):
+    """(camera keys pressed before the cannon's E, the steps from that E on). A person takes a second or two over
+    those turns while standing still, so they can be pressed at once. Nothing is split off if anything else comes first."""
+    turns = []
+    for index, (action, value) in enumerate(steps):
+        if action == "down" and value == "e":
+            return turns, steps[index:]
+        if action not in ("wait", "down", "up") or (action != "wait" and value not in (",", ".")):
+            break
+        if action == "down":
+            turns.append(value)
+    return [], steps
+
+
 class MaskMixin:
     def ensureMask(self, field, minutes=None):
         """Returns True if the mask this field wants is known to be on. The gather goes ahead either way."""
@@ -179,6 +193,9 @@ class MaskMixin:
         """Replay a recorded route: ("down"|"up", key), ("wait", seconds) and ("use", inventory item)."""
         if movespeed and abs(movespeed - self.setdat["movespeed"]) > 0.1:
             self.logger.webhook("", f"This route was recorded at {movespeed} movespeed and yours is {self.setdat['movespeed']}; it may miss", "orange")
+        turns, steps = splitLeadIn(steps)
+        for key in turns:
+            self.keyboard.press(key)
         held = []
         # Every step is timed from the first wait: waits that each ran a little late used to add up to a second.
         # Not from the first key, which can take a second or two to look up the Roblox window.
