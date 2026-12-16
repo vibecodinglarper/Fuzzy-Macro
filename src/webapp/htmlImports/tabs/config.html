@@ -727,6 +727,18 @@
           desc: "Fuzzy AI Gather walks to the next token as soon as it has seen the field again, instead of standing still for a fixed 0.2 seconds after every walk. Applies from the next macro start.",
           type: { name: "checkbox", triggerFunction: saveGeneralTriggerFunction },
         },
+        {
+          id: "ai_gather_whole_field",
+          title: "AI Gather uses the whole field",
+          desc: "Fuzzy AI Gather also goes for tokens along the long side of the field. Without this it stays in a circle as wide as the short side, which is small in fields like Blue Flower and Bamboo. Needs the field's drift compensation, and no camera turn. Applies from the next macro start.",
+          type: { name: "checkbox", triggerFunction: saveGeneralTriggerFunction },
+        },
+        {
+          id: "ai_gather_blue_picker",
+          title: "Blue token picker",
+          desc: "Fuzzy AI Gather ranks tokens by what they are worth to a blue hive, instead of by each field's preferred tokens. Ignored tokens stay ignored. Applies from the next macro start.",
+          type: { name: "checkbox", triggerFunction: saveGeneralTriggerFunction },
+        },
       ]);
       buildStandardContainer(parentOther, "Masks", "", [
         {

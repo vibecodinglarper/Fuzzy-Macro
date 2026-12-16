@@ -1,13 +1,10 @@
 # Baseline for comparisons: nearest token wins, every class worth the same.
+# A profile is the blue token picker with other weights. The macro's own ("blue") is BLUE in
+# src/modules/misc/token_picker.py; copy its keys into a file here to try changes.
 name: blue-greedy
 weights:
   default: 1.0
 scoring:
   distance_offset: 0.3
   distance_exp: 1.25
-  max_distance: 8.0
   cluster_bonus: 0.0
-leash:
-  radius: 6.0
-  penalty: 0.35
-  hard: 8.5

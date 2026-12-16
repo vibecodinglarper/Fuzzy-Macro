@@ -847,7 +847,7 @@ DEFAULT_PROFILE_SETTINGS = {'fields_enabled': [True, False, False, False, False]
 
 DEFAULT_GENERAL_SETTINGS = {'use_1080p_virtual_display': False,
  'inference_backend': 'auto',
- 'max_model_fps': 30, 'ai_gather_fast_moves': False,
+ 'max_model_fps': 30, 'ai_gather_fast_moves': False, 'ai_gather_whole_field': False, 'ai_gather_blue_picker': False,
  'mask_auto_equip': False, 'mask_blue_fields': 'diamond', 'mask_red_fields': 'demon', 'mask_white_fields': 'gummy',
  'ai_detection_overlay': False,
  'virtual_display_resolution': '1920x1080',

@@ -55,13 +55,59 @@ def test_missing_picker_function_is_reported(tmp_path):
 
 def test_profile_picker_weights_and_ignore():
     profile = load_profile("blue")
-    picker = ProfilePicker(profile)
     boost = Candidate("Blue Boost", None, 0.9, 3.0, 0.0)
     treat = Candidate("Treat", None, 0.9, 1.0, 0.0)
-    assert picker.pick([treat, boost], (0.0, 0.0)) is boost
-    picker.ignored.add("Blue Boost")
-    assert picker.pick([treat, boost], (0.0, 0.0)) is treat
-    assert picker.pick([Candidate("Treat", None, 0.9, 0.0, 9.5)], (0.0, 0.0)) is None  # past the hard leash
+    assert ProfilePicker(profile, {"width": 5}).pick([treat, boost], (0.0, 0.0)) is boost
+    assert FuzzyPicker({"width": 5}).pick([treat, boost], (0.0, 0.0)) is treat
+    ignoring = ProfilePicker(profile, {"width": 5, "IGNORED_TOKENS": ["Blue Boost"]})
+    assert ignoring.pick([treat, boost], (0.0, 0.0)) is treat
+    assert ignoring.pick([Candidate("Treat", None, 0.9, 0.0, 9.5)], (0.0, 0.0)) is None  # past the hard leash
+
+
+BLUE_FLOWER = {"width": 5, "FIELD_DRIFT_COMPENSATION": True, "FIELD_DIMENSIONS": [2750, 750], "pattern_field_center": [0.0, 0.0]}
+
+
+@pytest.mark.parametrize("center, whole, reachable", [
+    ([0.0, 0.0], False, False),  # the usual circle is 2.7 tiles
+    ([0.0, 0.0], True, True),
+    (None, True, False),  # with the camera turned the field's sides aren't known, so the circle stays
+])
+def test_whole_field_reaches_along_the_long_side(center, whole, reachable):
+    picker = FuzzyPicker({**BLUE_FLOWER, "pattern_field_center": center}, WHOLE_FIELD=whole)
+    assert bool(picker.pick([Candidate("Focus", None, 0.9, 0.0, 5.0)], (0.0, 0.0))) is reachable
+
+
+def test_whole_field_never_goes_nearer_the_close_edges():
+    # started 1 tile right of the middle, so the right edge's limit is 1.7 tiles away and the left one's 3.7
+    picker = FuzzyPicker({**BLUE_FLOWER, "pattern_field_center": [-1.0, 0.0]}, WHOLE_FIELD=True)
+    reach = {x: bool(picker.pick([Candidate("Focus", None, 0.9, x, 0.0)], (0.0, 0.0))) for x in (1.6, 1.8, -3.6, -3.8)}
+    assert reach == {1.6: True, 1.8: False, -3.6: True, -3.8: False}
+
+
+def test_the_blue_picker_drops_the_preferred_order():
+    """A preferred token normally takes over from a target already being walked to."""
+    settings = {"PREFERRED_TOKENS": {"Haste": 100}, "PREFERRED_TOKEN_RANKS": {"Haste": 0}, "width": 5}
+    near, far = Candidate("Focus", None, 0.9, 0.5, 0.0), Candidate("Haste", None, 0.9, 4.0, 0.0)
+    assert FuzzyPicker(settings).pick([near, far], (0.0, 0.0)) is far
+    blue = ProfilePicker(load_profile("blue"), settings)
+    assert blue.pick([near, far], (0.0, 0.0)) is near
+    runtime = {**geometry.synthetic_runtime(0.0, 0.0, blue.labels), "token_labels": blue.labels}
+    detections = [(geometry.synthetic_box(c.tx, c.ty), blue.class_ids[c.name], 0.9) for c in (near, far)]
+    blue._find_best(runtime, detections)
+    assert {target["priority_rank"] for target in runtime["latest_targets"]} == {0}
+
+
+def test_the_settings_reach_the_pattern():
+    from modules.macro.gather import GatherMixin
+    from modules.misc.settings_defaults import DEFAULT_GENERAL_SETTINGS
+
+    class Macro(GatherMixin):
+        setdat = {**DEFAULT_GENERAL_SETTINGS, "ai_gather_whole_field": True}
+
+    variables = Macro().aiGatherPatternVariables("pine tree", {})
+    assert variables["pattern_whole_field"] is True and variables["pattern_blue_token_picker"] is False
+    source = load_pattern_picker.__globals__["DEFAULT_PATTERN"].read_text(encoding="utf-8")
+    assert all(f'"{name}"' in source for name in ("pattern_whole_field", "pattern_blue_token_picker"))
 
 
 def test_fuzzy_decision_replay_matches_recording(synthetic):

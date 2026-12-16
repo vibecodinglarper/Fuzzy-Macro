@@ -13,7 +13,7 @@ Requirements:
 - token_detection_standard.mlmodelc or token_detection_standard.onnx
 - sprinkler_detection_standard.mlmodelc or sprinkler_detection_standard.onnx
 
-- Version 2.3
+- Version 2.4
 """
 
 import math
@@ -21,6 +21,7 @@ import threading
 import time
 
 from modules.misc import ai_gather_common as agc
+from modules.misc import token_picker
 
 cv2 = agc.cv2
 np = agc.np
@@ -57,6 +58,9 @@ LEASH_NEAR_TOKEN_ALLOWANCE = 2.25
 PREFERRED_TOKENS = {}
 PREFERRED_TOKEN_RANKS = {}
 IGNORED_TOKENS = set()
+TOKEN_PROFILE = None
+WHOLE_FIELD = False
+FIELD_CENTER = None
 _DEBUG_LOG_TIMES = {}
 
 LABELS_TOKENS = {
@@ -156,6 +160,9 @@ PREFERRED_TOKENS = agc.preferred_token_weights(globals().get("pattern_preferred_
 PREFERRED_TOKEN_RANKS = {name: index for index, name in enumerate(PREFERRED_TOKENS.keys())}
 IGNORED_TOKENS = agc.ignored_token_names(globals().get("pattern_ignored_tokens"), IGNORED_TOKENS)
 SPROUT_IDLE_SQUARE = agc.coerce_bool(globals().get("pattern_sprout_idle_square"), False)
+TOKEN_PROFILE = token_picker.BLUE if agc.coerce_bool(globals().get("pattern_blue_token_picker"), False) else None
+WHOLE_FIELD = agc.coerce_bool(globals().get("pattern_whole_field"), False)
+FIELD_CENTER = globals().get("pattern_field_center")
 
 
 size, width = agc.parse_size_and_width(size, sizeword, width)
@@ -338,14 +345,23 @@ def _candidate_priority_rank(candidate):
 
 
 def _token_metrics():
-    metrics = agc.leash_metrics(width, size, FIELD_DRIFT_COMPENSATION, FIELD_DIMENSIONS, LEASH_HARD_MARGIN)
+    # Only where the macro keeps track of its place in the field, like the circle it replaces.
+    limits = token_picker.field_limits(FIELD_DIMENSIONS, FIELD_CENTER) if WHOLE_FIELD and FIELD_DRIFT_COMPENSATION else None
+    metrics = agc.leash_metrics(width, size, FIELD_DRIFT_COMPENSATION and limits is None, FIELD_DIMENSIONS, LEASH_HARD_MARGIN)
+    if limits is not None:
+        metrics["field_bounded"] = True
     metrics.update({
+        "field_limits": limits,
         "max_consider": metrics["max_leash"] + 1.0 + (0.15 * width),
         "cluster_radius": 1.6 + (0.1 * width),
         "toward_home_bonus": 1.4,
         "away_from_home_penalty": 0.8,
         "cluster_bonus_per_token": 0.25,
     })
+    if TOKEN_PROFILE:
+        scoring = TOKEN_PROFILE.get("scoring", {})
+        metrics["cluster_radius"] = float(scoring.get("cluster_radius", metrics["cluster_radius"]))
+        metrics["cluster_bonus_per_token"] = float(scoring.get("cluster_bonus", metrics["cluster_bonus_per_token"]))
     return metrics
 
 
@@ -378,8 +394,9 @@ def _find_best_token(runtime, detections):
         future_x = current_x + tx
         future_y = current_y + ty
         future_dist = math.hypot(future_x, future_y)
-        if future_dist > metrics["hard_leash"] and (
-            metrics["field_bounded"] or distance > LEASH_NEAR_TOKEN_ALLOWANCE
+        limits = metrics["field_limits"]
+        if (future_dist > metrics["hard_leash"] and (metrics["field_bounded"] or distance > LEASH_NEAR_TOKEN_ALLOWANCE)) or (
+            limits is not None and not token_picker.inside(limits, future_x, future_y)
         ):
             rejected.append({"name": token_name, "reason": "hard_leash", "confidence": confidence, "distance": distance, "future_dist": future_dist, "tx": tx, "ty": ty})
             continue
@@ -403,7 +420,10 @@ def _find_best_token(runtime, detections):
         if future_dist > metrics["max_leash"]:
             direction_score *= metrics["outside_leash_penalty"]
 
-        score = proximity * direction_score * (math.log(_get_importance(token_name) + 1.0) + 1.0)
+        if TOKEN_PROFILE:
+            score = token_picker.score(TOKEN_PROFILE, token_name, distance, confidence, future_dist, metrics["max_leash"])
+        else:
+            score = proximity * direction_score * (math.log(_get_importance(token_name) + 1.0) + 1.0)
         candidates.append(
             {
                 "name": token_name,
@@ -413,7 +433,7 @@ def _find_best_token(runtime, detections):
                 "future_x": future_x,
                 "future_y": future_y,
                 "score": score,
-                "priority_rank": _get_priority_rank(token_name),
+                "priority_rank": 0 if TOKEN_PROFILE else _get_priority_rank(token_name),
                 "confidence": confidence,
             }
         )

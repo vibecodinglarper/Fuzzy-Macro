@@ -250,6 +250,8 @@ class GatherMixin:
             "pattern_preferred_tokens": fieldSetting.get("fuzzy_ai_preferred_tokens", ranking.get("preferred_tokens", "")),
             "pattern_ignored_tokens": fieldSetting.get("fuzzy_ai_ignored_tokens", ranking.get("ignored_tokens", "")),
             "pattern_sprout_idle_square": sproutIdleSquare,
+            "pattern_whole_field": bool(self.setdat.get("ai_gather_whole_field", False)),
+            "pattern_blue_token_picker": bool(self.setdat.get("ai_gather_blue_picker", False)),
         }
 
     def gather(self, field, settingsOverride = {}, questObjective=None, stopWhen=None, badgeName=None):

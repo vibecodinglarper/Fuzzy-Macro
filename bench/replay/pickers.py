@@ -1,8 +1,8 @@
 """Target pickers the bench can compare.
 
 FuzzyPicker runs Fuzzy's own _find_best_token, lifted out of the pattern file with ast, so the
-baseline is always the code being merged from upstream. ProfilePicker scores with a movement
-profile (bench/profiles/*.yaml).
+baseline is always the code being merged from upstream. ProfilePicker runs the same code with the blue token picker
+on and a profile's weights: "blue" is the macro's own, the others are files in bench/profiles.
 
 Both take a list of Token-like candidates with offsets from the player (tx, ty) and return the
 chosen candidate or None.
@@ -14,7 +14,7 @@ import ast
 import math
 from pathlib import Path
 
-from modules.misc import ai_gather_common as agc
+from modules.misc import ai_gather_common as agc, token_picker
 
 from bench.replay import geometry
 
@@ -81,12 +81,15 @@ def _restore_types(settings):
 
 
 class FuzzyPicker:
-    name = "fuzzy"
+    """The pattern's own picker. `changes` overrides its settings, e.g. WHOLE_FIELD=True."""
 
-    def __init__(self, pattern_settings=None, pattern_path=DEFAULT_PATTERN):
+    def __init__(self, pattern_settings=None, pattern_path=DEFAULT_PATTERN, **changes):
+        self.suffix = "+field" if changes.get("WHOLE_FIELD") else ""
+        self.name = "fuzzy" + self.suffix
         code, constants = load_pattern_picker(pattern_path)
         namespace = {
             "agc": agc,
+            "token_picker": token_picker,
             "math": math,
             "width": 1,
             "size": 1.0,
@@ -95,6 +98,9 @@ class FuzzyPicker:
         }
         namespace.update(constants)
         namespace.update(_restore_types(pattern_settings or {}))
+        # recordings from before the pattern kept this constant have the setting it comes from
+        namespace["FIELD_CENTER"] = namespace.get("FIELD_CENTER") or namespace.get("pattern_field_center")
+        namespace.update(changes)
         exec(code, namespace)
         self.namespace = namespace
         self._find_best = namespace["_find_best_token"]
@@ -126,91 +132,12 @@ class FuzzyPicker:
         return by_box.get(tuple(chosen["box"]))
 
 
-class ProfilePicker:
-    """Scores each candidate as value x proximity x confidence x cluster x age x zone x leash."""
+class ProfilePicker(FuzzyPicker):
+    """The macro's blue token picker with any profile's weights: the pattern's own code, limits and ignored tokens."""
 
-    def __init__(self, profile):
+    def __init__(self, profile, pattern_settings=None, pattern_path=DEFAULT_PATTERN, **changes):
+        settings = dict(pattern_settings or {})
+        ignored = set(settings.get("IGNORED_TOKENS") or ()) | set(profile.get("ignore") or ())
+        super().__init__(settings, pattern_path, TOKEN_PROFILE=profile, IGNORED_TOKENS=ignored, **changes)
         self.profile = profile
-        self.name = profile.get("name", "profile")
-        scoring = profile.get("scoring", {})
-        self.weights = profile.get("weights", {})
-        self.default_weight = float(self.weights.get("default", 1.0))
-        self.class_weights = self.weights.get("classes", {}) or {}
-        self.ignored = set(profile.get("ignore", []) or [])
-        self.distance_offset = float(scoring.get("distance_offset", 0.3))
-        self.distance_exp = float(scoring.get("distance_exp", 1.25))
-        self.max_distance = float(scoring.get("max_distance", 8.0))
-        self.confidence_exp = float(scoring.get("confidence_exp", 0.0))
-        self.cluster_radius = float(scoring.get("cluster_radius", 1.6))
-        self.cluster_bonus = float(scoring.get("cluster_bonus", 0.25))
-        self.expiry_s = float(scoring.get("expiry_s", 0.0))
-        self.expiry_penalty = float(scoring.get("expiry_penalty", 0.5))
-        self.speed = float(scoring.get("speed_tiles_per_s", 0.0))
-        leash = profile.get("leash", {}) or {}
-        self.leash_radius = float(leash.get("radius", 6.0))
-        self.leash_penalty = float(leash.get("penalty", 0.35))
-        self.leash_hard = float(leash.get("hard", self.leash_radius + 2.5))
-        sprinkler = profile.get("sprinkler", {}) or {}
-        self.sprinkler_radius = float(sprinkler.get("radius", 0.0))
-        self.sprinkler_bonus = float(sprinkler.get("bonus", 1.0))
-        self.sprinkler_spots = [tuple(spot) for spot in sprinkler.get("spots", [[0.0, 0.0]])]
-        self.zones = profile.get("zones", []) or []
-
-    def weight(self, name):
-        return float(self.class_weights.get(name, self.default_weight))
-
-    def score(self, cand, player, candidates=()):
-        if cand.name in self.ignored:
-            return None
-        distance = math.hypot(cand.tx, cand.ty)
-        if distance > self.max_distance:
-            return None
-        fx, fy = player[0] + cand.tx, player[1] + cand.ty
-        home = math.hypot(fx, fy)
-        if home > self.leash_hard:
-            return None
-        score = self.weight(cand.name) / (self.distance_offset + distance) ** self.distance_exp
-        if self.confidence_exp:
-            score *= max(cand.confidence, 1e-3) ** self.confidence_exp
-        if home > self.leash_radius:
-            score *= self.leash_penalty
-        if self.expiry_s and self.speed > 0:
-            arrive_age = cand.age + distance / self.speed
-            if arrive_age > self.expiry_s:
-                score *= self.expiry_penalty
-        if self.sprinkler_radius > 0 and any(math.hypot(fx - sx, fy - sy) <= self.sprinkler_radius for sx, sy in self.sprinkler_spots):
-            score *= self.sprinkler_bonus
-        for zone in self.zones:
-            if math.hypot(fx - float(zone.get("x", 0.0)), fy - float(zone.get("y", 0.0))) <= float(zone.get("r", 0.0)):
-                score *= float(zone.get("mult", 1.0))
-        if self.cluster_bonus and candidates:
-            nearby = sum(
-                1
-                for other in candidates
-                if other is not cand and other.name not in self.ignored
-                and math.hypot(other.tx - cand.tx, other.ty - cand.ty) < self.cluster_radius
-            )
-            score *= 1.0 + nearby * self.cluster_bonus
-        return score
-
-    def pick(self, candidates, player):
-        best = None
-        best_score = 0.0
-        for cand in candidates:
-            score = self.score(cand, player, candidates)
-            if score is not None and score > best_score:
-                best, best_score = cand, score
-        return best
-
-    def pick_recorded(self, runtime, detections, pos):
-        labels = runtime.get("token_labels") or {}
-        candidates = []
-        for det in detections:
-            box = tuple(det["box"])
-            tx, ty = geometry.box_offset(runtime, box)
-            name = det.get("name") or labels.get(int(det["class_id"]))
-            candidates.append(Candidate(name, int(det["class_id"]), float(det["confidence"]), tx, ty, box=box))
-        chosen = self.pick(candidates, pos)
-        if chosen is None:
-            return None
-        return {"name": chosen.name, "box": chosen.box, "tx": chosen.tx, "ty": chosen.ty}
+        self.name = profile.get("name", "profile") + self.suffix
