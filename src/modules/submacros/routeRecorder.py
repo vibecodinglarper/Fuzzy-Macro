@@ -4,7 +4,7 @@ Run from src/, with the macro stopped:  python -m modules.submacros.routeRecorde
 Then, in Roblox, stand at the red cannon with its E prompt showing, facing as the macro does after a reset.
 F7 starts (high beep). F7 again stops and saves (two beeps). Do it as often as you like: every take is kept in
 paths/masks/takes, and the last one becomes the route. A long low beep means no keys were recorded.
-Turn only with the , and . keys: mouse movement isn't recorded. Stop when the shop is open on the mask.
+Turn only with the , and . keys: mouse movement isn't recorded. Stop at the shop, opened or not.
 F9 closes the recorder, saving a take that is still running. Only the keys in KEYS are recorded, only in Roblox.
 """
 from __future__ import annotations
@@ -51,7 +51,7 @@ class Recording:
 
 def route_source(steps, movespeed):
     lines = "".join(f"    {step!r},\n" for step in steps)
-    return (f"# Recorded with modules.submacros.routeRecorder. Starts at the red cannon, ends with the shop open on the mask.\n"
+    return (f"# Recorded with modules.submacros.routeRecorder. Starts at the red cannon, ends at the mask's shop.\n"
             f"self.playRoute([\n{lines}], movespeed={movespeed!r})\n")
 
 

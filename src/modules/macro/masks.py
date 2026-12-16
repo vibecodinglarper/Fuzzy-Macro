@@ -43,7 +43,9 @@ class MaskMixin:
             self.runPath(f"masks/{mask}")
             if is_stopped():
                 return False
+            self._openMaskShop()
             state = self._equipFromShop(mask)
+            self._leaveMaskShop()
             if state != mask_choice.UNKNOWN or is_stopped():
                 break
             self.logger.webhook("", f"Couldn't see the {name} in its shop", "orange", "screen")
@@ -59,6 +61,20 @@ class MaskMixin:
         if self.location != "spawn" and not is_stopped():
             self.reset(convert=False)
         return state == mask_choice.EQUIPPED
+
+    def _maskShopPrompt(self):
+        return self._compactPromptText(self.getTextBesideE())
+
+    def _openMaskShop(self):
+        """Press E at the shop, unless the recorded route already did."""
+        time.sleep(1)
+        if not is_stopped() and "openshop" in self._maskShopPrompt():
+            self.keyboard.press("e")
+
+    def _leaveMaskShop(self):
+        if not is_stopped() and "leaveshop" in self._maskShopPrompt():
+            self.keyboard.press("e")
+            time.sleep(1)
 
     def _readMaskShop(self, mask):
         window = self.robloxWindow

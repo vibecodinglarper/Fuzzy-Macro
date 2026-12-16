@@ -1,6 +1,8 @@
 """Which mask a field wants, and what a shop screen says about it. No input is sent from here."""
 from __future__ import annotations
 
+from difflib import SequenceMatcher
+
 from modules.quest_planning import BLUE_FIELDS, RED_FIELDS
 
 MASKS = ("diamond", "demon", "gummy", "honey", "bubble", "fire")
@@ -32,14 +34,20 @@ def _letters(text):
     return "".join(ch for ch in str(text or "").lower() if ch.isalpha())
 
 
+def _is_cost_heading(text):
+    """"Crafting Cost" heads the ingredients, which stay on the page of a mask that is already owned."""
+    return SequenceMatcher(None, text, "craftingcost").ratio() > 0.85
+
+
 def read_shop(lines, mask):
     """(state, box of the Equip button or None) from OCR lines of [box, (text, confidence)].
 
     An unowned mask has a buy button in the same place, and these cost up to 5 billion honey. So EQUIP needs the
-    wanted mask's name, no other mask's name, no word about buying anywhere, and exactly one button that reads
-    "Equip" and nothing else. Anything less is UNKNOWN, and nothing gets clicked.
+    wanted mask's name, no other mask's name, no word about buying apart from the "Crafting Cost" heading, and
+    exactly one button that reads "Equip" and nothing else. Anything less is UNKNOWN, and nothing gets clicked.
     """
     read = [(line[0], _letters(line[1][0])) for line in lines or [] if len(line) > 1]
+    read = [(box, text) for box, text in read if not _is_cost_heading(text)]
     joined = "".join(text for _, text in read)
     for other in MASKS:
         # "Bubble Bombs (Needs Bubble Mask)" is part of the Diamond Mask's own description

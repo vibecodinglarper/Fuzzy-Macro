@@ -46,3 +46,6 @@ settings/patterns/
 
 /.venv/
 /.venv-macos/
+
+# Every take the mask route recorder saves; the route in use is paths/masks/<mask>.py
+paths/masks/takes/

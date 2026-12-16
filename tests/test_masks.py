@@ -8,6 +8,12 @@ from modules.submacros import routeRecorder as rec
 ON = {"mask_auto_equip": True, "mask_blue_fields": "diamond", "mask_red_fields": "demon", "mask_white_fields": "leave"}
 
 
+# What OCR read from the Diamond Mask's page in game on 2026-12-16 (its button said "Equipped"), slips included.
+REAL_PAGE = ("E", "Leave Shop", "Cralting Cost", "Diamond Mask", "x250", "5B Honey", "Proudly show your extreme wealth to",
+             "[Hat]", "xl.5 Blue Pollen", "+20% Bee Ability Rate", "#Passive: Bubble Bombs (Needs", "Bubble Mask)",
+             "#Passive: Diamond Drain")
+
+
 def _lines(*texts):
     return [[[[100, 50 * i], [200, 50 * i], [200, 50 * i + 30], [100, 50 * i + 30]], (text, 0.9)] for i, text in enumerate(texts)]
 
@@ -27,6 +33,11 @@ def test_the_field_color_decides_the_mask():
     (("Diamond Mask", "Purchase"), mc.NOT_OWNED),
     (("Diamond Mask", "Cost: 5,000,000,000 Honey", "Equip"), mc.NOT_OWNED),
     (("Diamond Mask", "Equip", "Buy"), mc.NOT_OWNED),
+    (REAL_PAGE + ("Equipped",), mc.EQUIPPED),
+    (REAL_PAGE + ("Equip",), mc.EQUIP),
+    (REAL_PAGE + ("Purchase",), mc.NOT_OWNED),
+    (REAL_PAGE + ("Craft",), mc.NOT_OWNED),
+    (REAL_PAGE, mc.UNKNOWN),
     (("Diamond Mask", "Equip", "Equip"), mc.UNKNOWN),
     (("Diamond Mask", "Equip this to gather more"), mc.UNKNOWN),
     (("Demon Mask", "Equip"), mc.UNKNOWN),
@@ -46,10 +57,21 @@ class Player(MaskMixin):
     def __init__(self, *screens):
         self.setdat = {**ON, "movespeed": 29}
         self.screens, self.trips, self.messages, self.location = list(screens), 0, [], "spawn"
-        self.logger = self
+        self.logger = self.keyboard = self
+        self.prompt, self.pressed = "eopen shop", []
 
     def webhook(self, _title, message, *args):
         self.messages.append(message)
+
+    def getTextBesideE(self):
+        return self.prompt
+
+    def _compactPromptText(self, text):
+        return "".join(ch for ch in text.lower() if ch.isalnum())
+
+    def press(self, key):
+        self.pressed.append(key)
+        self.prompt = "eleave shop" if "open" in self.prompt else "eopen shop"
 
     def travelViaCannon(self, _name):
         self.trips += 1
@@ -93,6 +115,24 @@ def test_the_wrong_mask_is_swapped_once(clicks):
 def test_a_mask_already_on_is_not_clicked(clicks):
     assert Player((mc.EQUIPPED, None)).ensureMask("pine tree", 10)
     assert clicks == []
+
+
+def test_the_shop_is_opened_and_left(clicks):
+    player = Player((mc.EQUIPPED, None))
+    assert player.ensureMask("pine tree", 10) and player.pressed == ["e", "e"]
+
+
+def test_a_shop_the_route_opened_is_not_closed_before_reading(clicks):
+    player = Player((mc.EQUIPPED, None))
+    player.prompt = "eleave shop"
+    player._openMaskShop()
+    assert player.pressed == []
+
+
+def test_e_is_not_pressed_at_another_prompt(clicks):
+    player = Player((mc.UNKNOWN, None), (mc.UNKNOWN, None))
+    player.prompt = "euse the wealth clock"
+    assert not player.ensureMask("pine tree", 10) and player.pressed == []
 
 
 def test_an_unowned_mask_is_never_clicked_and_not_retried(clicks):
