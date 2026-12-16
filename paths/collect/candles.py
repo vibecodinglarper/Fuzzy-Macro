@@ -1,4 +1,4 @@
-self.keyboard.slowPress(".")
+self.keyboard.press(".")
 self.keyboard.slowPress("e")
 sleep(0.12)
 self.keyboard.keyDown("w")

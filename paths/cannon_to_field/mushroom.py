@@ -1,7 +1,7 @@
 
-self.keyboard.slowPress(",")
-self.keyboard.slowPress(",")
-self.keyboard.slowPress(",")
+self.keyboard.press(",")
+self.keyboard.press(",")
+self.keyboard.press(",")
 self.keyboard.slowPress("e")
 self.keyboard.keyDown("w")
 self.keyboard.slowPress("space")
