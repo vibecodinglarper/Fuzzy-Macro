@@ -119,6 +119,7 @@ def main(argv=None):
     parser.add_argument("path", help="a replay session folder, or a folder of them")
     parser.add_argument("--profile", action="append", default=[], help="movement profile (path or name in bench/profiles); repeat to compare")
     parser.add_argument("--values", default="values_blue", help="value table for scoring runs (default: values_blue)")
+    parser.add_argument("--whole-field", action="store_true", help="also run every picker with the 'whole field' setting on")
     parser.add_argument("--no-fuzzy", action="store_true", help="leave Fuzzy's own picker out of the comparison")
     parser.add_argument("--pattern", default=None, help="pattern file to take Fuzzy's picker from (default: settings/defaults/patterns/fuzzy_ai_gather.py)")
     parser.add_argument("--speed", type=float, default=None, help="simulated walk speed in tiles/s (default: measured)")
@@ -153,10 +154,12 @@ def main(argv=None):
         print()
         for session in sessions:
             chosen = []
-            if not args.no_fuzzy:
-                kwargs = {"pattern_path": args.pattern} if args.pattern else {}
-                chosen.append(pk.FuzzyPicker(session.meta.get("pattern"), **kwargs))
-            chosen.extend(pk.ProfilePicker(load_profile(name)) for name in args.profile)
+            settings = session.meta.get("pattern")
+            kwargs = {"pattern_path": args.pattern} if args.pattern else {}
+            for changes in ({"WHOLE_FIELD": False}, {"WHOLE_FIELD": True}) if args.whole_field else ({},):
+                if not args.no_fuzzy:
+                    chosen.append(pk.FuzzyPicker(settings, **kwargs, **changes))
+                chosen.extend(pk.ProfilePicker(load_profile(name), settings, **kwargs, **changes) for name in args.profile)
             print(compare([session], chosen, values, sim_params))
 
 

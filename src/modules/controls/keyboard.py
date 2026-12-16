@@ -44,6 +44,8 @@ _held = []
 
 #walks re-plan the distance left this often, from the latest movespeed
 WALK_TICK = 0.01
+#Windows can sleep this much longer than asked, so holdUntil watches the clock for the last bit
+SLEEP_OVERSHOOT = 0.02
 #the movespeed thread stops once no walk has asked for the speed for this long
 SPEED_IDLE_SECONDS = 1
 SPEED_POLL_SECONDS = 0.1
@@ -241,6 +243,17 @@ class keyboard:
     #wait the given seconds with the keys already held; a pause lets go of them and presses them again on resume
     def hold(self, seconds):
         _holdFor(seconds)
+
+    #wait until time.perf_counter() reaches end, to within a millisecond or so, with the keys already held.
+    #returns end, pushed back by any pause: waits timed from it don't add up their delays
+    def holdUntil(self, end):
+        while not is_stopped():
+            end += _pausePoint()
+            remaining = end - time.perf_counter()
+            if remaining <= 0:
+                break
+            time.sleep(min(WALK_TICK, remaining - SLEEP_OVERSHOOT) if remaining > SLEEP_OVERSHOOT else 0)
+        return end
 
     #walk n tiles (4 studs each) with the keys already held, less a 1/8 stud head start
     def tileWait(self, n, hasteCap=0, until=None):

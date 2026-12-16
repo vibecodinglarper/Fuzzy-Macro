@@ -3,7 +3,7 @@ import threading
 import traceback
 import modules.controls.mouse as mouse
 import modules.misc.settingsManager as settingsManager
-from modules.misc import gather_pacing
+from modules.misc import gather_pacing, worn_mask
 from modules.misc.settings_defaults import FUZZY_AI_RUNTIME_DEFAULTS
 from modules.controls.sleep import INTERRUPT_NONE, InterruptRequested, is_stopped, pause_aware_time as time, paused_seconds, sleep
 from modules.gather_session import (
@@ -250,6 +250,8 @@ class GatherMixin:
             "pattern_preferred_tokens": fieldSetting.get("fuzzy_ai_preferred_tokens", ranking.get("preferred_tokens", "")),
             "pattern_ignored_tokens": fieldSetting.get("fuzzy_ai_ignored_tokens", ranking.get("ignored_tokens", "")),
             "pattern_sprout_idle_square": sproutIdleSquare,
+            "pattern_whole_field": bool(self.setdat.get("ai_gather_whole_field", False)),
+            "pattern_blue_token_picker": bool(self.setdat.get("ai_gather_blue_picker", False)),
         }
 
     def gather(self, field, settingsOverride = {}, questObjective=None, stopWhen=None, badgeName=None):
@@ -270,6 +272,7 @@ class GatherMixin:
         isSproutGather = not altMode and bool(fieldSetting.get("plant_sprout", False))
         skipTravel = bool(fieldSetting.get("skip_travel", False)) and self.location == normalized_field and not isHiveHubField
         if not altMode and not skipTravel and not isHiveHubField:
+            worn_mask.update(self)
             self.ensureMask(normalized_field, fieldSetting.get("mins"))
             if is_stopped():
                 return

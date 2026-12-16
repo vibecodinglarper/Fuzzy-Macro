@@ -1,3 +1,4 @@
+import os
 from unittest import mock
 
 from hypothesis import example, given, strategies as st
@@ -67,3 +68,20 @@ def test_read_settings_file_keeps_good_lines_among_bad_ones(tmp_path_factory, go
     path = tmp_path_factory.mktemp("s") / "timings.txt"
     path.write_text("\n".join(lines))
     assert settingsManager._readSettingsFileUncached(str(path), {}) == good
+
+
+def test_a_newer_built_in_pattern_replaces_the_copy_in_use(tmp_path, monkeypatch):
+    """A git pull skips the updater, so the macro went on running the AI pattern it first copied."""
+    shipped, used = tmp_path / "defaults" / "patterns", tmp_path / "patterns"
+    shipped.mkdir(parents=True)
+    used.mkdir()
+    monkeypatch.setattr(settingsManager, "getSettingsDir", lambda: str(tmp_path))
+    monkeypatch.setattr(settingsManager, "getPatternsDir", lambda: str(used))
+    for name, shipped_at, used_at in (("fuzzy_ai_gather.py", 200, 100), ("blooms_ai.py", 100, 200), ("lines.py", 200, 100)):
+        for folder, text, at in ((shipped, "shipped", shipped_at), (used, "in use", used_at)):
+            (folder / name).write_text(text)
+            os.utime(folder / name, (at, at))
+    settingsManager.ensureDefaultPatterns()
+    # an edit made after the last shipped change stays, and so does everything that isn't built in
+    assert {path.name: path.read_text() for path in used.iterdir()} == {
+        "fuzzy_ai_gather.py": "shipped", "blooms_ai.py": "in use", "lines.py": "in use"}

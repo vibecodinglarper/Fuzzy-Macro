@@ -1,7 +1,7 @@
 """Record a walk to a mask shop once, so the macro can repeat it.
 
 Run from src/, with the macro stopped:  python -m modules.submacros.routeRecorder diamond
-Then, in Roblox, stand at the red cannon with its E prompt showing, facing as the macro does after a reset.
+Then have `routeTools start <mask>` put the player where the route starts.
 F7 starts (high beep). F7 again stops and saves (two beeps). Do it as often as you like: every take is kept in
 paths/masks/takes, and the last one becomes the route. A long low beep means no keys were recorded.
 Turn only with the , and . keys: mouse movement isn't recorded. Stop at the shop, opened or not.
@@ -69,7 +69,7 @@ class Recording:
 
 def route_source(steps, movespeed):
     lines = "".join(f"    {step!r},\n" for step in steps)
-    return (f"# Recorded with modules.submacros.routeRecorder. Starts at the red cannon, ends at the mask's shop.\n"
+    return (f"# Recorded with modules.submacros.routeRecorder. Starts where `routeTools start` puts the player, ends at the mask's shop.\n"
             f"self.playRoute([\n{lines}], movespeed={movespeed!r})\n")
 
 
@@ -174,7 +174,7 @@ def main(argv):
     focused = [appManager.isAppFocused()]
     recorder = Recorder(lambda steps: save_take(folder, mask, steps, movespeed), lambda: focused[0], items)
     print(__doc__.split("\n\n", 1)[1])
-    print(f"Ready for the {mask.title()} Mask route. Press F7 at the cannon to start.", flush=True)
+    print(f"Ready for the {mask.title()} Mask route. Press F7 where the route starts.", flush=True)
     with keyboard.Listener(on_press=recorder.press, on_release=recorder.release) as listener:
         while listener.is_alive():
             # Too slow to ask on every key press, which would spoil the timing.

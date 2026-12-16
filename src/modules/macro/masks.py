@@ -8,12 +8,15 @@ import os
 import modules.controls.mouse as mouse
 import modules.screen.ocr as ocr
 from modules.controls.sleep import is_stopped, pause_aware_time as time
+from modules.macro import gummy_bee
 from modules.misc import mask_choice
 from modules.screen.screenshot import mssScreenshot
 
 ATTEMPTS = 2
 HASTE_WAIT = 30  # seconds to let haste from the last gather run out; routes are replayed by time
 CONFIRM_READS = 6
+HIVE_STARTS = ("demon",)  # their shops are left of the hives, so these routes don't start at the cannon
+HIVE_SPACING = 9.2  # tiles between hive slots
 
 
 def splitLeadIn(steps):
@@ -50,7 +53,7 @@ class MaskMixin:
         state = mask_choice.UNKNOWN
         for attempt in range(ATTEMPTS):
             self.logger.webhook("", f"Travelling: {name}, Attempt {attempt + 1}", "light blue")
-            if not self.travelViaCannon(name) or is_stopped():
+            if not self.travelToMaskRoute(mask) or is_stopped():
                 return False
             self._waitForHasteToEnd()
             self.location = "collect"
@@ -80,6 +83,53 @@ class MaskMixin:
         if self.location != "spawn" and not is_stopped():
             self.reset(convert=False)
         return state == mask_choice.EQUIPPED
+
+    def travelToMaskRoute(self, mask):
+        """Go to where this mask's route was recorded from: left of the hives, or the red cannon."""
+        name = f"{mask.title()} Mask"
+        if mask not in HIVE_STARTS:
+            return self.travelViaCannon(name)
+        for _ in range(ATTEMPTS):
+            if self.location != "spawn":
+                self.logger.webhook("", f"Returning to hive before {name.lower()}", "light blue")
+                if not self.reset(convert=False):
+                    return False
+            self.lineUpAtHoneyDispenser()
+            self.location = "collect"
+            if is_stopped():
+                return False
+            for _ in range(3):  # the prompt takes a moment to show, and bees in front of it can spoil a reading
+                time.sleep(0.4)
+                if self.isBesideE(["dispenser"]):
+                    return True
+            self.logger.webhook("", "Missed the Honey Dispenser", "orange", "screen")
+        self.__dict__.setdefault("skippedMasks", set()).add(mask)
+        self.logger.webhook("", f"Leaving the {name} for the rest of this session: the way there starts at the Honey Dispenser, which couldn't be reached", "orange")
+        return False
+
+    def lineUpAtHoneyDispenser(self):
+        """End at the same spot in front of the Honey Dispenser from every hive slot.
+
+        Being pushed into a corner undoes whatever the walk there was off by. There are two: the last hive against the
+        green block left of it, and the dispenser against the shop wall.
+        """
+        slot = int(self.setdat["hive_number"])
+        if not self.cannonFromHive:
+            slot = 3  # reset couldn't find the hive and left us in front of slot 3
+        # Across to the last hive in the open: sliding along the hives, the player can get stuck in the gap between two.
+        if slot < 6:
+            self.keyboard.tileWalk("a", HIVE_SPACING * (6 - slot))
+        self.keyboard.tileWalk("w", 5)  # until the last hive stops it
+        self.keyboard.tileWalk("a", 4)
+        self.keyboard.multiTileWalk(["w", "a"], 2)  # into the corner
+        self.keyboard.tileWalk("s", 4)  # well clear of the block; diagonally the player stays stuck on it
+        # Wide enough to reach the wall before the dispenser, whose slanted front stops the player anywhere along it.
+        self.keyboard.multiTileWalk(["s", "a"], 4.5)
+        self.keyboard.tileWalk("a", 10)
+        self.keyboard.tileWalk("w", 7.5)  # along the wall into the corner
+        # Out to where the prompt shows. Nothing corrects this step, so not while haste still changes the speed.
+        self._waitForHasteToEnd()
+        self.keyboard.multiTileWalk(["s", "d"], 3)
 
     def _maskShopPrompt(self):
         return self._compactPromptText(self.getTextBesideE())
@@ -136,6 +186,9 @@ class MaskMixin:
                 return
             time.sleep(0.5)
 
+    def climbGummyBee(self):
+        return gummy_bee.climb(self)
+
     def playRoute(self, steps, movespeed=None):
         """Replay a recorded route: ("down"|"up", key), ("wait", seconds) and ("use", inventory item)."""
         if movespeed and abs(movespeed - self.setdat["movespeed"]) > 0.1:
@@ -144,18 +197,22 @@ class MaskMixin:
         for key in turns:
             self.keyboard.press(key)
         held = []
+        # Every step is timed from the first wait: waits that each ran a little late used to add up to a second.
+        # Not from the first key, which can take a second or two to look up the Roblox window.
+        due = None
         try:
             for action, value in steps:
                 if is_stopped():
                     return
                 if action == "wait":
-                    self.keyboard.hold(value)
+                    due = self.keyboard.holdUntil((time.perf_counter() if due is None else due) + value)
                 elif action == "use":
                     # From the inventory, so it doesn't matter what is in the hotbar.
                     self.canDetectNight = False  # gumdrops lead into Gummy Bear's lair, which is dark; a reset turns it on again
                     if not self.useItemInInventory(value):
                         self.missingRouteItem = value
                         return
+                    due = None  # taking the item isn't part of the recorded timing
                 elif action == "down":
                     held.append(value)
                     self.keyboard.keyDown(value, False)

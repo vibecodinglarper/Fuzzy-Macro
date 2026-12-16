@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
+
+from modules.misc import token_picker
 
 PROFILES_DIR = Path(__file__).resolve().parents[1] / "profiles"
 
@@ -31,6 +34,8 @@ def resolve(path_or_name):
 
 
 def load_profile(path_or_name):
+    if path_or_name == token_picker.BLUE["name"]:
+        return copy.deepcopy(token_picker.BLUE)
     path = resolve(path_or_name)
     data = _load_yaml(path)
     data.setdefault("name", path.stem)

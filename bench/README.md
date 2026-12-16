@@ -29,7 +29,13 @@ The output has these columns:
 - **same pick:** how often the policy picks the target the recording picked, on the recorded scans.
 - **sim bias:** how far the simulated Fuzzy run's token count is from the recorded run's. The recorded count is every token the real player's walk passed over, or that was last seen under the player. The simulator only sees tokens the real player's camera saw, and assumes lifetimes past that. On the first real recording (Pine Tree, 3 minutes) the bias was 0%, but only because walks there overshot 1.37x, which put the recorded positions off. On later runs whose walks were accurate it was +60% to +100%, under every tracking setting tried. So the simulator is optimistic: compare policies with each other, not with the recording.
 
-Profiles are YAML files in `bench/profiles/`. The weights are starting guesses: tune them on recordings.
+**Every policy runs the macro's own picker code**, with the recording's field limits and ignored tokens:
+- `fuzzy`: the picker as it was set in the recording.
+- `blue`: the macro's "Blue token picker" (`BLUE` in `src/modules/misc/token_picker.py`).
+- Any other profile: a YAML file in `bench/profiles/` with other weights for the blue picker. The weights are guesses.
+- `--whole-field` runs each of them a second time, as `fuzzy+field` and so on, with "AI Gather uses the whole field" on.
+
+On the first five Windows recordings, with `--visible-only --commit-moves`, the whole field was worth +15% token value (Blue Flower +44%, the others +8% to +17%) and the blue order nothing (0%). An earlier +19% for the blue picker came from a bench that let it leave the field.
 
 ### Sim experiments (why is the sim optimistic?)
 `--visible-only` offers the picker only tracks the real camera saw in the latest scan (by default the sim keeps a token on offer until it expires). `--move-overhead auto` pauses at each new target for the median gap between recorded moves (or give seconds). Both are off by default. On a synthetic 4-minute session the default sim is +22% and `--visible-only` brings it to -1%; real recordings decide which one holds.

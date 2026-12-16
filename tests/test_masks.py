@@ -70,6 +70,7 @@ class Player(MaskMixin):
         self.logger = self.keyboard = self
         self.prompt, self.pressed = "eopen shop", []
         self.used, self.inventory = [], ["gumdrops"]
+        self.walked, self.cannonFromHive, self.beside = [], True, True
 
     def webhook(self, _title, message, *args):
         self.messages.append(message)
@@ -87,6 +88,15 @@ class Player(MaskMixin):
     def travelViaCannon(self, _name):
         self.trips += 1
         return True
+
+    def tileWalk(self, key, tiles):
+        self.walked.append((key, tiles))
+
+    def multiTileWalk(self, keys, tiles):
+        self.walked.append((tuple(keys), tiles))
+
+    def isBesideE(self, _words):
+        return self.beside
 
     def runPath(self, _name):
         pass
@@ -108,7 +118,7 @@ def clicks(monkeypatch):
     made = []
 
     class Time:
-        time = staticmethod(lambda: 0.0)
+        time = perf_counter = staticmethod(lambda: 0.0)
         sleep = staticmethod(lambda _seconds: None)
 
     monkeypatch.setattr(masks_module, "time", Time)
@@ -199,15 +209,28 @@ def test_a_recording_replays_the_same_keys(monkeypatch):
     sent = []
 
     class Keyboard:
-        keyDown = staticmethod(lambda key, _pause: sent.append(("down", key)))
-        keyUp = staticmethod(lambda key, _pause: sent.append(("up", key)))
-        hold = staticmethod(lambda seconds: sent.append(("wait", seconds)))
+        @staticmethod
+        def keyDown(key, _pause):
+            if not sent:
+                clock[0] += 2  # the first press looks up the Roblox window
+            sent.append(("down", key))
 
+        keyUp = staticmethod(lambda key, _pause: sent.append(("up", key)))
+
+        @staticmethod
+        def holdUntil(end):
+            sent.append(("wait", round(end - clock[0], 3)))
+            clock[0] = end + 0.05  # every wait ends late
+            return end
+
+    clock = [100.0]
+    monkeypatch.setattr(masks_module, "time", type("Time", (), {"perf_counter": staticmethod(lambda: clock[0])}))
     monkeypatch.setattr(masks_module, "is_stopped", lambda: False)
     player = Player()
     player.keyboard = Keyboard
     exec(rec.route_source(steps, 29.0), {}, {"self": player})
-    assert sent == steps
+    # The second wait is cut by what the first ran over, so the keys stay on the recording's clock.
+    assert sent == [("down", "w"), ("wait", 1.0), ("down", "space"), ("wait", 0.05), ("up", "space"), ("up", "w")]
     sent.clear()
     player.playRoute([("down", "w"), ("wait", 1)], 25)
     assert sent[-1] == ("up", "w") and "recorded at 25" in player.messages[-1]
@@ -280,9 +303,42 @@ def test_route_tool_arguments():
     args = routeTools.parse_args(["replay", "demon", "--take", "2"])
     assert (args.action, args.mask, args.take) == ("replay", "demon", 2)
     assert routeTools.parse_args(["cannon", "--hive", "1"]).mask is None
-    for bad in (["swap"], ["replay", "crown"], ["swap", "demon", "--take", "1"]):
+    assert routeTools.parse_args(["start", "demon", "--from-slot", "4"]).from_slot == 4
+    for bad in (["start"], ["start", "diamond", "--from-slot", "4"], ["replay", "demon", "--from-slot", "4"], ["swap"], ["replay", "crown"], ["swap", "demon", "--take", "1"]):
         with pytest.raises(SystemExit):
             routeTools.parse_args(bad)
+
+
+@pytest.mark.parametrize("slot", range(1, 7))
+def test_a_hive_start_differs_by_slot_only_before_the_first_corner(clicks, slot):
+    player = Player((mc.EQUIPPED, None))
+    player.setdat["hive_number"], player.location = slot, "collect"
+    assert player.ensureMask("rose", 10)
+    assert player.trips == 0  # never the cannon
+    # From the last slot going left right away would pass in front of the first corner.
+    # In the open as far as the last hive; along the hives the player can get stuck between two.
+    across = [("a", pytest.approx(9.2 * (6 - slot)))] if slot < 6 else []
+    assert player.walked[:len(across) + 2] == [*across, ("w", 5), ("a", 4)]
+    other = Player()
+    other.setdat["hive_number"] = 1
+    other.travelToMaskRoute("demon")
+    rest = player.walked[len(across) + 2:]
+    assert rest == other.walked[-len(rest):] and rest[0][0] == ("w", "a")
+
+
+def test_a_hive_start_without_the_hive_counts_from_slot_three(clicks):
+    player = Player()
+    player.setdat["hive_number"], player.cannonFromHive = 1, False
+    assert player.travelToMaskRoute("demon")
+    assert player.walked[0] == ("a", pytest.approx(9.2 * 3))
+
+
+def test_a_route_is_not_started_away_from_the_honey_dispenser(clicks):
+    player = Player()
+    player.setdat["hive_number"], player.beside = 1, False
+    player.runPath = lambda _name: pytest.fail("the route ran from the wrong place")
+    assert not player.ensureMask("rose", 10)
+    assert "demon" in player.skippedMasks and clicks == []
 
 
 def test_a_saved_page_leaves_out_other_players():
@@ -303,7 +359,7 @@ def test_a_hotbar_slot_is_recorded_as_its_item():
 
 def test_a_missing_item_ends_the_route_and_the_tries(clicks):
     player = Player()
-    player.keyboard = type("Keys", (), {"keyDown": lambda *a: player.pressed.append(a[1]), "keyUp": lambda *a: None, "hold": lambda *a: None})()
+    player.keyboard = type("Keys", (), {"keyDown": lambda *a: player.pressed.append(a[1]), "keyUp": lambda *a: None, "holdUntil": lambda _self, end: end})()
     player.inventory = []
     player.runPath = lambda _name: player.playRoute([("use", "gumdrops"), ("down", "s"), ("up", "s")])
     assert not player.ensureMask("pine tree", 10)
