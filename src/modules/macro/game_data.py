@@ -39,7 +39,7 @@ collectData = {
     "wealth_clock": [["use"], "w", 1*60*60], #1hr
     "honey_dispenser": [["use", "honey"], "a", 1*60*60], #1hr
     "blueberry_dispenser": [["use", "dispenser"], "a", 4*60*60], #4hr
-    "strawberry_dispenser": [["use", "dispenser"], None, 4*60*60], #4hr
+    "strawberry_dispenser": [["use", "dispenser"], "w", 4*60*60], #4hr
     "coconut_dispenser": [["use", "dispenser"], "s", 4*60*60], #4hr
     "royal_jelly_dispenser": [["claim", "royal"], "a",22*60*60], #22hr
     "treat_dispenser": [["use", "treat"], "w", 1*60*60], #1hr
