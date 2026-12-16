@@ -40,9 +40,12 @@ class MaskMixin:
                 return False
             self._waitForHasteToEnd()
             self.location = "collect"
+            self.missingRouteItem = None
             self.runPath(f"masks/{mask}")
             if is_stopped():
                 return False
+            if self.missingRouteItem:
+                break
             self._openMaskShop()
             state = self._equipFromShop(mask)
             self._leaveMaskShop()
@@ -57,6 +60,8 @@ class MaskMixin:
         else:
             skipped.add(mask)
             why = "it isn't owned" if state == mask_choice.NOT_OWNED else "its shop couldn't be reached or read"
+            if self.missingRouteItem:
+                why = f"no {self.missingRouteItem} found in the inventory, and the way there needs them"
             self.logger.webhook("", f"Leaving the {name} for the rest of this session: {why}", "orange")
         if self.location != "spawn" and not is_stopped():
             self.reset(convert=False)
@@ -118,7 +123,7 @@ class MaskMixin:
             time.sleep(0.5)
 
     def playRoute(self, steps, movespeed=None):
-        """Replay a recorded route: ("down"|"up", key) and ("wait", seconds)."""
+        """Replay a recorded route: ("down"|"up", key), ("wait", seconds) and ("use", inventory item)."""
         if movespeed and abs(movespeed - self.setdat["movespeed"]) > 0.1:
             self.logger.webhook("", f"This route was recorded at {movespeed} movespeed and yours is {self.setdat['movespeed']}; it may miss", "orange")
         held = []
@@ -128,6 +133,12 @@ class MaskMixin:
                     return
                 if action == "wait":
                     self.keyboard.hold(value)
+                elif action == "use":
+                    # From the inventory, so it doesn't matter what is in the hotbar.
+                    self.canDetectNight = False  # gumdrops lead into Gummy Bear's lair, which is dark; a reset turns it on again
+                    if not self.useItemInInventory(value):
+                        self.missingRouteItem = value
+                        return
                 elif action == "down":
                     held.append(value)
                     self.keyboard.keyDown(value, False)

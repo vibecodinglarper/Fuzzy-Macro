@@ -7,7 +7,8 @@ agent checks, replays and commits it. Commands run from `src/` with the macro's 
 ## Rules
 
 - **One Roblox, one agent.** Only one agent at a time may record or drive the game on a PC. `routeTools` refuses to
-  start while another one is running, but it can't see a person or a recorder.
+  start while another one is running, and so does the recorder, but neither can see a person. Two recorders at once
+  once saved a Gummy walk as the Demon route, because both heard the same F7.
 - **Ask first.** `cannon`, `replay` and `swap` take over the keyboard and mouse. Get a clear yes before each, say how
   long it takes, and tell the person that F3 or switching windows stops it. The recorder only listens, so it needs none.
 - **The macro must be stopped**, with Roblox open in a server and the player's hive claimed.
@@ -32,6 +33,8 @@ person owns, and go by what they say about the way there.
 
 1. **Start the recorder** in a terminal the person can see, and check that it printed "Ready":
    `python -m modules.submacros.routeRecorder demon`
+   If the way there needs an item, ask which hotbar slot it is in and add it: `... routeRecorder gummy 6=gumdrops`.
+   That key is then recorded as using the item, which the macro takes from the inventory. Nobody needs it in the hotbar.
 2. **Put the player at the cannon** (about 30 seconds, needs a yes):
    `python -m modules.submacros.routeTools cannon --hive 1`
    Give the hive the player has in this server; the saved setting can be out of date. "IN PLACE" and three rising
@@ -70,6 +73,8 @@ person owns, and go by what they say about the way there.
 - **Wrong way out of the cannon:** the take didn't start from `routeTools cannon`, or the camera was moved with the
   mouse. Record again.
 - **Lands a little off:** record again rather than editing the times by hand.
+- **`MISSING from the inventory`:** the item wasn't found there, so the route ended early.
+- **It beeps and waits:** Windows didn't let it bring Roblox to the front. The person has to click into Roblox.
 - **`NOT IN PLACE`:** usually the wrong `--hive`.
 - **`SHOP: unknown`:** look at `shop.jpg` and the printed text. `read_shop` in `src/modules/misc/mask_choice.py` only
   accepts a page naming this mask and no other. Fix that with a test; never loosen the rule about the Equip button.

@@ -24,6 +24,7 @@ import time
 from pathlib import Path
 
 LOCK_PORT = 47813  # held while a tool drives Roblox; the system frees it even after a crash
+FOCUS_WAIT = 120  # seconds for the person to click into Roblox
 PAGE_AREA = (0.05, 0.95)  # share of the window height: the honey total is above, notices naming other players below
 
 
@@ -95,11 +96,16 @@ class Session:
 
     def start(self):
         """Roblox in front, with F3 and the focus guard armed."""
+        from modules.submacros.routeRecorder import beep
         from pynput import keyboard
 
-        for _ in range(15):
+        # Windows often refuses to bring a window to the front while another one is in use, so ask with a beep.
+        for second in range(FOCUS_WAIT):
             if self.apps.isAppFocused() or self.apps.openApp("Roblox"):
                 break
+            if second % 10 == 2:
+                print("Click into Roblox to start.", flush=True)
+                beep((1000, 200))
             time.sleep(1)
         else:
             print("Roblox could not be brought to the front. Nothing was pressed.")
@@ -167,9 +173,12 @@ class Session:
 
         camera = threading.Thread(target=film, daemon=True)
         camera.start()
+        self.macro.missingRouteItem = None
         self.macro.runPath(route)
         done.set()
         camera.join(3)
+        if self.macro.missingRouteItem:
+            print("MISSING from the inventory:", self.macro.missingRouteItem)
         print("Prompt at the end:", repr(self.macro.getTextBesideE()), flush=True)
         self.macro._openMaskShop()
         time.sleep(1.5)

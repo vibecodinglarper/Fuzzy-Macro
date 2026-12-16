@@ -69,6 +69,7 @@ class Player(MaskMixin):
         self.screens, self.trips, self.messages, self.location = list(screens), 0, [], "spawn"
         self.logger = self.keyboard = self
         self.prompt, self.pressed = "eopen shop", []
+        self.used, self.inventory = [], ["gumdrops"]
 
     def webhook(self, _title, message, *args):
         self.messages.append(message)
@@ -89,6 +90,10 @@ class Player(MaskMixin):
 
     def runPath(self, _name):
         pass
+
+    def useItemInInventory(self, item):
+        self.used.append(item)
+        return item in self.inventory
 
     def reset(self, convert=True):
         self.location = "spawn"
@@ -274,3 +279,23 @@ def test_route_tool_arguments():
 def test_a_saved_page_leaves_out_other_players():
     lines = [[[[0, 30]], ("424,052", 0.9)], [[[0, 900]], ("Equip", 0.9)], [[[0, 1043]], ("Someone has planted a Sprout", 0.9)]]
     assert routeTools.page_texts(lines, 1080) == ["Equip"]
+
+
+def test_a_hotbar_slot_is_recorded_as_its_item():
+    recording = rec.Recording({"6": "gumdrops"})
+    for key, down, now in (("w", True, 1.0), ("w", False, 2.0), ("6", True, 2.5), ("6", True, 2.6), ("6", False, 2.7), ("3", True, 2.8), ("s", True, 4.5), ("s", False, 5.0)):
+        recording.event(key, down, now)
+    assert recording.finish() == [("down", "w"), ("wait", 1.0), ("up", "w"), ("wait", 0.5), ("use", "gumdrops"),
+                                  ("wait", 2.0), ("down", "s"), ("wait", 0.5), ("up", "s")]
+    assert recording.unknown_slots == {"3"}
+    assert rec.parse_items(["6=Gumdrops"]) == {"6": "gumdrops"}
+    assert rec.parse_items(["gumdrops"]) is None and rec.parse_items(["9=gumdrops"]) is None
+
+
+def test_a_missing_item_ends_the_route_and_the_tries(clicks):
+    player = Player()
+    player.keyboard = type("Keys", (), {"keyDown": lambda *a: player.pressed.append(a[1]), "keyUp": lambda *a: None, "hold": lambda *a: None})()
+    player.inventory = []
+    player.runPath = lambda _name: player.playRoute([("use", "gumdrops"), ("down", "s"), ("up", "s")])
+    assert not player.ensureMask("pine tree", 10)
+    assert player.trips == 1 and player.pressed == [] and "no gumdrops" in player.messages[-1]
