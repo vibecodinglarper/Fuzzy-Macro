@@ -23,6 +23,12 @@ def test_the_worn_mask_is_read_from_a_real_screen(mask):
     assert worn_mask.read(screen(mask)) == mask
 
 
+def test_the_live_screen_is_sharper_than_a_saved_picture():
+    image = screen()
+    image[930:1080, 1200:1440] = cv2.imread(str(HUD / "diamond-live.png"))
+    assert worn_mask.read(image) == "diamond"
+
+
 def test_anything_else_is_unknown():
     assert worn_mask.read(screen()) is None
     assert worn_mask.read(screen()[:10]) is None

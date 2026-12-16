@@ -2,8 +2,8 @@
 
 The equipment icons there include the mask's. The shops say the same: on 2026-12-16 the icon changed from Diamond to
 Gummy the moment its page said "Equipped". Only masks with a picture in images/masks can be recognised. For any other,
-or a covered icon, the answer is None and the macro goes to the shop as before. Over 414 pictures of mask routes it read
-336 right, none wrong and the rest as None.
+or a covered icon, the answer is None and the macro goes to the shop as before. Over 1560 pictures from the game it read
+none wrong.
 
 To add one, stand anywhere with the mask on, take a screenshot of the Roblox window, and run from src/:
   python -m modules.misc.worn_mask demon <screenshot.png>
@@ -19,7 +19,8 @@ import numpy as np
 ICONS = Path(__file__).resolve().parents[2] / "images" / "masks"
 SIZE = 20  # pixels, from a 1920x1080 window. Other window sizes haven't been checked; a misfit reads as None
 AREA = (240, 480, 150)  # searched: from and to this far right of the middle, and this far up from the bottom
-CLOSE = 18.0  # colour difference per pixel. The right icon gives 0 to 11 outside shops, and Diamond and Gummy are 29 apart
+CLOSE = 24.0  # colour difference per pixel. The right icon gives 0 to 24: the live screen is sharper than a saved JPEG, and
+              # bright ground shines through. The wrong mask never came under 28
 CLEAR = 8.0  # how much better than the next mask it has to fit
 
 
