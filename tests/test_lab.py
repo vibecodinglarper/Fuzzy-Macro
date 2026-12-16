@@ -61,6 +61,13 @@ def test_jobs_come_out_by_priority_and_only_once(store):
     assert [store.claim()["test"], store.claim()["test"], store.claim()] == ["field:stump", "field:rose", None]
 
 
+def test_jobs_added_together_keep_their_order(store):
+    commits = list("abababab")
+    for commit in commits:
+        store.add("field:rose", commit)
+    assert [job["commit"] for job in store.waiting()] == commits
+
+
 def test_a_job_put_back_can_be_claimed_again(store):
     store.add("reset", "a")
     store.put_back(store.claim())

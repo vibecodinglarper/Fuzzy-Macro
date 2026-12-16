@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import itertools
 import json
 import math
 import os
@@ -22,6 +23,9 @@ NEVER = {"glue_dispenser", "buy_ant_pass", "honeystorm"}
 GROUPS = {"field": "cannon_to_field", "home": "field_to_hive", "fasthome": "field_to_hive_fast", "collect": "collect", "mask": "masks"}
 
 
+_added = itertools.count()  # keeps jobs added in the same second in order
+
+
 def home():
     return Path(os.environ.get("FUZZY_LAB_HOME") or Path.home() / "fuzzy-macro-tests")
 
@@ -33,7 +37,7 @@ class Store:
             (self.folder / name).mkdir(parents=True, exist_ok=True)
 
     def add(self, test, commit, runs=5, priority=5, note=""):
-        job = {"id": f"{priority}-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}", "test": test, "commit": commit,
+        job = {"id": f"{priority}-{time.strftime('%Y%m%d-%H%M%S')}-{next(_added):04d}-{uuid.uuid4().hex[:4]}", "test": test, "commit": commit,
                "runs": runs, "note": note}
         self._write(self.folder / "queue" / f"{job['id']}.json", job)
         return job
