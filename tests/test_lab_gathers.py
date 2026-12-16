@@ -71,7 +71,7 @@ def test_running_out_of_items_is_not_the_routes_fault(tmp_path, monkeypatch):
     macro = SimpleNamespace(setdat={}, useItemInInventory=lambda name, **_: True, keyboard=SimpleNamespace(releaseMovement=lambda: None),
                             getTextBesideE=lambda: "open shop" if macro.ok else "")
     macro.runPath = lambda name: setattr(macro, "ok", macro.useItemInInventory("gumdrops"))
-    session = SimpleNamespace(macro=macro, run=SimpleNamespace(value=2), to_cannon=lambda: True, picture=lambda name: None)
+    session = SimpleNamespace(macro=macro, run=SimpleNamespace(value=2), to_start=lambda _mask: True, picture=lambda name: None)
     attempts = game_items.BudgetAttempts(session, tmp_path, "mask:gummy")
     first, second = attempts.run(1), attempts.run(2)
     assert (first["outcome"], first["items"]) == (game_items.game.PASS, {"gumdrops": 1})

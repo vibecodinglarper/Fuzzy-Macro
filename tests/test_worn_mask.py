@@ -1,4 +1,4 @@
-"""Reading the worn mask from the icons right of the hotbar. tests/hud has that corner of two real screens."""
+"""Reading the worn mask from the icons right of the hotbar. tests/hud has that corner of three real screens."""
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,7 +18,7 @@ def screen(mask=None):
     return image
 
 
-@pytest.mark.parametrize("mask", ["diamond", "gummy"])
+@pytest.mark.parametrize("mask", ["demon", "diamond", "gummy"])
 def test_the_worn_mask_is_read_from_a_real_screen(mask):
     assert worn_mask.read(screen(mask)) == mask
 

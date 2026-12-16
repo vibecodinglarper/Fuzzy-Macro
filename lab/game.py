@@ -110,7 +110,7 @@ class Attempts:
         return bool(reached), time.time() - start, self.macro.getTextBesideE()
 
     def mask(self):
-        self.ready(self.session.to_cannon(), "never got to the cannon")
+        self.ready(self.session.to_start(self.name), "never got to the start of the route")
         start = time.time()
         self.macro.runPath(f"masks/{self.name}")
         took = time.time() - start

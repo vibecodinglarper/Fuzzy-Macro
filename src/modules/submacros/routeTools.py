@@ -1,11 +1,13 @@
-"""Put the player at the red cannon, or try out a mask route in game. See paths/masks/RECORDING.md.
+"""Put the player where a mask route starts, or try out a mask route in game. See paths/masks/RECORDING.md.
 
 Run from src/, with the macro stopped and Roblox open:
-  python -m modules.submacros.routeTools cannon            walk to the red cannon, the start of every recording
+  python -m modules.submacros.routeTools start demon       walk to where this mask's route starts, to record it
+  python -m modules.submacros.routeTools cannon            walk to the red cannon, where most of them start
   python -m modules.submacros.routeTools replay demon      replay the route and read the shop; never clicks Equip
   python -m modules.submacros.routeTools swap demon        what the macro does before a gather, Equip click included
 Options: --take N replays paths/masks/takes/<mask>-N.py; --hive N if the hive isn't the one in the settings;
---save-page keeps the text of the shop page for the tests.
+--save-page keeps the text of the shop page for the tests; --from-slot N, with a start left of the hives, first walks
+over to slot N, to check that the start is the same place from there.
 
 These take over the keyboard and mouse. F3, or any other window coming to the front, stops them.
 Pictures go to logs/routes/<action>-<mask>/. Only one can run at a time on a PC.
@@ -42,19 +44,23 @@ def take_lock(port=LOCK_PORT):
 
 
 def parse_args(argv):
+    from modules.macro.masks import HIVE_STARTS
     from modules.misc.mask_choice import MASKS
 
     parser = argparse.ArgumentParser(prog="routeTools", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("action", choices=("cannon", "replay", "swap"))
+    parser.add_argument("action", choices=("cannon", "start", "replay", "swap"))
     parser.add_argument("mask", nargs="?", choices=MASKS)
     parser.add_argument("--take", type=int)
     parser.add_argument("--hive", type=int, choices=range(1, 7))
     parser.add_argument("--save-page", action="store_true")
+    parser.add_argument("--from-slot", type=int, choices=range(1, 7))
     args = parser.parse_args(argv)
     if args.action != "cannon" and args.mask is None:
         parser.error(f"{args.action} needs a mask")
     if args.action != "replay" and (args.take is not None or args.save_page):
         parser.error("--take and --save-page only go with replay")
+    if args.from_slot and (args.action != "start" or args.mask not in HIVE_STARTS):
+        parser.error("--from-slot only goes with start, for a route that starts left of the hives")
     return args
 
 
@@ -153,21 +159,48 @@ class Session:
             camera.join(3)
 
     def to_cannon(self):
-        ready = self.macro.travelViaCannon("Route")
+        return self._arrive(self.macro.travelViaCannon("Route"), "cannon")
+
+    def to_start(self, mask):
+        return self._arrive(self.macro.travelToMaskRoute(mask), "start")
+
+    def _arrive(self, ready, name):
         if ready and self.run.value:
             self.macro._waitForHasteToEnd()
         self.macro.keyboard.releaseMovement()
-        self.picture("cannon")
+        self.picture(name)
         return bool(ready and self.run.value)
 
     def cannon(self):
+        return self._hand_over(self.to_cannon(), "at the red cannon")
+
+    def start_route(self):
+        from modules.macro import masks
+
+        macro, slot = self.macro, self.args.from_slot
+        if slot:
+            if not macro.reset(convert=False) or not macro.cannonFromHive:
+                print("NOT IN PLACE: the hive wasn't found")
+                return 1
+            macro.keyboard.tileWalk("w", 1)
+            slots = slot - int(macro.setdat["hive_number"])
+            macro.walkHiveSlots("a" if slots > 0 else "d", abs(slots))
+            macro.keyboard.tileWalk("s", 1)  # as far forward as a reset leaves the player
+            self.picture("slot")
+            macro.setdat["hive_number"] = slot
+            masks.ATTEMPTS = 1  # a second try would start from the real hive
+        with self.film("way"):
+            ready = self.to_start(self.args.mask)
+        return self._hand_over(ready, f"for the {self.args.mask.title()} Mask route")
+
+    def _hand_over(self, ready, where):
         from modules.submacros.routeRecorder import beep
 
-        if not self.to_cannon():
+        if not ready:
             print("NOT IN PLACE")
             return 1
         beep((700, 150), (900, 150), (1100, 150))
-        print("IN PLACE at the red cannon. Nothing is being controlled any more.", flush=True)
+        print(f"IN PLACE {where}. Nothing is being controlled any more.", flush=True)
         time.sleep(0.8)
         return 0
 
@@ -180,7 +213,9 @@ class Session:
         if not (self.root / "paths" / f"{route}.py").is_file():
             print(f"There is no paths/{route}.py")
             return 1
-        if not self.to_cannon():
+        with self.film("way"):
+            ready = self.to_start(args.mask)
+        if not ready:
             return 1
         self.macro.missingRouteItem = None
         with self.film():
@@ -249,7 +284,7 @@ def main(argv):
         if not session.start():
             return 1
         try:
-            return getattr(session, args.action)()
+            return getattr(session, "start_route" if args.action == "start" else args.action)()
         finally:
             session.macro.keyboard.releaseMovement()
             session.run.value = 0

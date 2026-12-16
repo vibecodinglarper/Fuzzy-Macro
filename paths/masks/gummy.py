@@ -1,5 +1,6 @@
 # mango's take 3: the flight ends on top of the Gummy Bee. climbGummyBee checks that, and only moves if it missed.
-# The last A is let go 0.14 s sooner than recorded: replays came down 3 to 7 studs left of the cube's middle.
+# The last A is let go 0.14 s later than recorded: replayed on time, the recording came down up to 6.5 studs right of the
+# cube's middle.
 self.playRoute([
     ('down', 'e'),
     ('wait', 0.052),
@@ -32,9 +33,9 @@ self.playRoute([
     ('down', 'space'),
     ('wait', 0.168),
     ('up', 'space'),
-    ('wait', 0.178),
+    ('wait', 0.458),
     ('up', 'a'),
-    ('wait', 0.35),
+    ('wait', 0.07),
     ('down', 'space'),
     ('wait', 0.1),
     ('up', 'space'),
