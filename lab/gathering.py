@@ -11,6 +11,7 @@ from lab import plans, runner
 
 BETTER, WORSE, UNCLEAR = "better", "worse", "no clear difference"
 PAIRS_NEEDED = 3
+MAX_AWAY = 0.05  # share of a gather that may be spent paused behind another window before it no longer counts
 STUCK_SECONDS = 60  # longer than this without finding the sprinkler again, and the position can't be trusted
 
 
@@ -65,7 +66,11 @@ def load(folder):
 
 
 def usable(row):
-    return bool(row["gathered"] and not row["stopped"] and row["measured"])
+    return bool(row["gathered"] and not row["stopped"] and row["measured"] and not disturbed(row))
+
+
+def disturbed(row):
+    return row.get("away", 0) > MAX_AWAY * row["seconds"]
 
 
 def ratios(rows, label, value):
@@ -124,7 +129,7 @@ def summary(rows):
         lines.append(f"{row['block']:<3}{row['field']:13}{row['label'][:21]:22}{seen.get('minutes', dash):>5}{seen.get('value_per_min', dash):>11}"
                      f"{seen.get('tokens_per_min', dash):>12}{format(seen['no_target'], '.0%') if seen else dash:>11}"
                      f"{format(seen['longest_lost'], '.0f') + ' s' if seen else dash:>10}{format(honey / 1e9, '.1f') + 'B' if honey else dash:>10}"
-                     + ("" if usable(row) else "   not counted: " + ("stopped" if row["stopped"] else "the gather never ran" if not row["gathered"] else "no recording")))
+                     + ("" if usable(row) else "   not counted: " + ("stopped" if row["stopped"] else "the gather never ran" if not row["gathered"] else "no recording" if not row["measured"] else f"{row['away']:.0f} s behind another window")))
     masks = [row for row in rows if row["mask"]]
     if masks:
         problems = mask_problems(masks)

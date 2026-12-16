@@ -18,6 +18,7 @@ from types import SimpleNamespace
 GIVE_UP_AFTER = 3  # failures in a row, without any pass
 BUSY, GAME_CLOSED, HALTED = 3, 4, 5
 PASS, FAIL, SETUP, STOPPED = "pass", "fail", "setup", "stopped"
+DISTURBED = "disturbed"  # another window came up in the middle, so the attempt says nothing and is played again
 
 
 class SetupFailed(Exception):
@@ -28,6 +29,7 @@ class Attempts:
     def __init__(self, session, results, test):
         self.session, self.macro, self.results = session, session.macro, results
         self.kind, _, self.name = test.partition(":")
+        self.guard = None
         self.macro.setdat["sprinkler_type"] = ""  # one sprinkler is enough to see if this is the field
         self.macro.useItemInInventory = self.no_items
 
@@ -121,6 +123,7 @@ class Attempts:
         started = time.time()
         row = {"attempt": number, "at": started, "seconds": 0, "seen": ""}
         self.session.pictures = self.results
+        losses = self.guard.losses if self.guard else 0
         try:
             passed, row["seconds"], row["seen"] = getattr(self, self.kind)()
             row["outcome"] = PASS if passed else FAIL
@@ -135,6 +138,8 @@ class Attempts:
             row.update(outcome=SETUP, seen=traceback.format_exc(limit=-2))
         finally:
             self.macro.keyboard.releaseMovement()
+        if self.guard and self.guard.losses > losses and row["outcome"] != STOPPED:
+            row.update(outcome=DISTURBED, would_be=row["outcome"])
         self.session.picture(f"{number:03d}-{row['outcome']}")
         row["total"] = round(time.time() - started, 1)
         row["seconds"] = round(row["seconds"], 2)
@@ -145,6 +150,7 @@ def main(job_file, results):
     sys.path.insert(0, os.getcwd())
     import multiprocessing
 
+    import focus
     from modules.misc import appManager, settingsManager
     from modules.submacros import routeTools
 
@@ -161,21 +167,26 @@ def main(job_file, results):
     try:
         options = SimpleNamespace(action="lab", mask=None, hive=job.get("hive"))
         session = routeTools.Session(options, manager.Value("c", ""), Path(settingsManager.getProjectRoot()))
+        guard = focus.install(session)
         if not session.start():
             return HALTED
         attempts, rows = Attempts(session, results, job["test"]), []
-        for number in range(1, job["runs"] + 1):
+        attempts.guard = guard
+        for number in range(1, job["runs"] * 2 + 1):  # disturbed ones are played again, up to twice the runs in all
             row = attempts.run(number)
-            rows.append(row)
+            if row["outcome"] != DISTURBED:
+                rows.append(row)
             with open(results / "attempts.jsonl", "a", encoding="utf-8") as file:
                 file.write(json.dumps(row) + "\n")
-            print(f"{job['test']} {number}/{job['runs']}: {row['outcome']} {row['seconds']} s, saw {row['seen']!r}", flush=True)
+            print(f"{job['test']} {number} ({len(rows)}/{job['runs']}): {row['outcome']} {row['seconds']} s, saw {row['seen']!r}", flush=True)
             if appManager.robloxWindowGone():
                 return GAME_CLOSED
             if row["outcome"] == STOPPED:
                 return HALTED
             if len(rows) == GIVE_UP_AFTER and all(past["outcome"] != PASS for past in rows):
                 print("No pass in the first three tries, so the rest are skipped.")
+                break
+            if len(rows) == job["runs"]:
                 break
         return 0
     finally:

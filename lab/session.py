@@ -37,6 +37,10 @@ def open_session(hive=None, results=None, start=True):
         session = routeTools.Session(options, manager.Value("c", ""), Path(settingsManager.getProjectRoot()))
         if results:
             session.pictures = Path(results)
+        if start:
+            import focus
+
+            session.lab_guard = focus.install(session)
         if start and not session.start():
             raise NotReady(HALTED, "Roblox couldn't be brought to the front.")
         yield session

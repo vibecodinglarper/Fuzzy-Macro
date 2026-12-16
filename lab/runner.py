@@ -80,7 +80,7 @@ def run_job(store, job, checkout, hive=None):
     (folder / "job.json").write_text(json.dumps({**job, "hive": hive}), encoding="utf-8")
     try:
         return play(GAME_ITEMS if job.get("items") else GAME, [folder / "job.json", folder], folder, checkout,
-                    START_SECONDS + job["runs"] * ATTEMPT_SECONDS)
+                    START_SECONDS + job["runs"] * ATTEMPT_SECONDS * 2)  # disturbed attempts are played again
     except KeyboardInterrupt:
         store.put_back(job)
         raise
@@ -163,7 +163,7 @@ def work(store, checkout, minutes=None, forever=False, hive=None, fill=None, say
             elif code == GAME_CLOSED:
                 say(f"  couldn't rejoin: {answer['why']}")
         if code in (BUSY, GAME_CLOSED, HALTED):
-            why = {BUSY: "another route tool is using Roblox", GAME_CLOSED: "Roblox is closed", HALTED: "stopped with F3 or by switching windows"}[code]
+            why = {BUSY: "another route tool is using Roblox", GAME_CLOSED: "Roblox is closed", HALTED: "stopped with F3, or another window kept the front"}[code]
             store.put_back(job)
             say(f"  {why}. The job is back in the queue.")
             return code

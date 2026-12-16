@@ -32,8 +32,9 @@ python -m lab run                            until the queue is empty
 python -m lab run --minutes 60 --fill main   for an hour, testing main's least tested routes when the queue is empty
 python -m lab run --forever                  wait for new jobs (for a PC that does nothing else)
 ```
-**This takes over the keyboard and mouse.** F3 or switching to another window stops it and puts the job back in the
-queue. Roblox has to be open with the hive claimed, and the macro stopped. If the hive isn't the one in the settings,
+**This takes over the keyboard and mouse.** F3 stops it and puts the job back in the
+queue. When another window comes to the front, nothing is pressed until it has been quiet for 2 seconds; then Roblox is
+brought back and the disturbed attempt is played again (`focus.py`). Roblox has to be open with the hive claimed, and the macro stopped. If the hive isn't the one in the settings,
 add `--hive N`.
 
 After a disconnect the run ends, unless you add `--rejoin`: then it joins the private server from the settings again, claims

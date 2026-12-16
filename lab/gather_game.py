@@ -93,6 +93,8 @@ class Blocks:
         row = {"block": number, "label": block["label"], "field": block["field"], "mask": block.get("mask"), "at": time.time(),
                "worn_before": self.worn(macro), "honey_before": honey(macro)}
         spent = dict(self.items.spent)
+        guard = getattr(self.session, "lab_guard", None)
+        losses, away = (guard.losses, guard.away) if guard else (0, 0)
         try:
             macro.gather(block["field"], {**GATHER, **FIELD_QUIET, "mins": block["mins"]}, stopWhen=stop)
         except Exception:
@@ -106,6 +108,8 @@ class Blocks:
         row.update(gathered=self.log.began is not None and self.log.ended is not None, ended=self.log.ended, trips=self.log.trips,
                    honey_after=honey(macro), worn_after=self.worn(macro),
                    items={name: count - spent.get(name, 0) for name, count in self.items.spent.items() if count > spent.get(name, 0)})
+        if guard:
+            row.update(interruptions=guard.losses - losses, away=round(guard.away - away, 1))
         row["recording"] = self.keep_recording(before, f"{number:02d}-{block['field'].replace(' ', '_')}-{block['label'].replace(' ', '_')}")
         self.session.picture(f"{number:02d}-end")
         return row
