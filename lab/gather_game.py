@@ -75,7 +75,8 @@ class Blocks:
 
     def to_hive(self):
         self.prepare({})
-        return self.macro.reset(convert=True) and self.session.run.value
+        # With an empty bag there is nothing to convert, which also counts as a failed reset, so ask again without.
+        return (self.macro.reset(convert=True) or self.macro.reset(convert=False)) and self.session.run.value
 
     def play(self, number, block):
         macro, before = self.macro, set(self.recordings.glob("*")) if self.recordings.is_dir() else set()
