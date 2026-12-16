@@ -124,6 +124,16 @@ def test_no_route_means_no_trip(clicks, monkeypatch):
     assert player.trips == 0 and len(player.messages) == 1
 
 
+def test_keys_typed_outside_roblox_are_not_recorded():
+    recording = rec.Recording()
+    recording.event("w", True, 1.0, in_roblox=False)
+    recording.event("w", False, 1.1, in_roblox=False)
+    assert recording.finish() == []
+    recording.event("w", True, 2.0)
+    recording.event("w", False, 3.0, in_roblox=False)  # let go after leaving the window
+    assert recording.finish() == [("down", "w"), ("wait", 1.0), ("up", "w")]
+
+
 def test_a_recording_replays_the_same_keys(monkeypatch):
     recording = rec.Recording()
     for key, down, now in (("x", True, 0.5), ("a", False, 0.6), ("w", True, 1.0), ("w", True, 1.1), ("space", True, 2.0), ("space", False, 2.1)):

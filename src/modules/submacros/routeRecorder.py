@@ -3,7 +3,8 @@
 Run from src/, with the macro stopped:  python -m modules.submacros.routeRecorder diamond
 Then, in Roblox, stand at the red cannon with its E prompt showing, facing as the macro does after a reset, and go.
 Turn only with the , and . keys: mouse movement isn't recorded. Stop when the shop is open on the mask.
-F8 saves, F9 throws the recording away. Only the keys in KEYS are ever recorded.
+F8 saves, F9 throws the recording away. Only the keys in KEYS are ever recorded, and only while Roblox
+is in front.
 """
 from __future__ import annotations
 
@@ -28,9 +29,9 @@ class Recording:
         self._held = set()
         self._last = None
 
-    def event(self, key, down, now):
+    def event(self, key, down, now, in_roblox=True):
         # A held key repeats its press, and a key held since before the recording only releases.
-        if key not in KEYS or down == (key in self._held):
+        if key not in KEYS or down == (key in self._held) or (down and not in_roblox):
             return
         if self._last is not None:
             self.steps.append(("wait", round(now - self._last, 3)))
@@ -50,19 +51,26 @@ def route_source(steps, movespeed):
 
 def record():
     """The recorded steps, or None if it was thrown away."""
+    from modules.misc import appManager
     from pynput import keyboard
 
-    recording, saved = Recording(), []
+    recording, saved, focused = Recording(), [], [appManager.isAppFocused()]
 
     def press(key):
         name = key_name(key)
         if name in (SAVE_KEY, CANCEL_KEY):
             saved.append(name == SAVE_KEY)
             return False
-        recording.event(name, True, time.perf_counter())
+        first = not recording.steps
+        recording.event(name, True, time.perf_counter(), focused[0])
+        if first and recording.steps:
+            print("Recording...", flush=True)
 
     with keyboard.Listener(on_press=press, on_release=lambda key: recording.event(key_name(key), False, time.perf_counter())) as listener:
-        listener.join()
+        while listener.is_alive():
+            # Too slow to ask on every key press, which would spoil the timing.
+            focused[0] = appManager.isAppFocused()
+            time.sleep(0.1)
     return recording.finish() if saved and saved[0] else None
 
 
@@ -76,7 +84,7 @@ def main(argv):
     mask = argv[0].lower()
     target = Path(settingsManager.getProjectRoot()) / "paths" / "masks" / f"{mask}.py"
     print(__doc__.split("\n\n", 1)[1])
-    print(f"Recording the {mask.title()} Mask route from your first key press.")
+    print(f"Recording the {mask.title()} Mask route from your first key press in Roblox.", flush=True)
     steps = record()
     if not steps:
         print("Nothing saved.")
