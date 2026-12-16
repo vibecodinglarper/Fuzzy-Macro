@@ -721,6 +721,12 @@
           desc: "Most times per second each model runs on the graphics card, so several Roblox windows can share it. 0 means no limit. Applies from the next gather.",
           type: { name: "textbox", inputType: "int", triggerFunction: saveGeneralTriggerFunction },
         },
+        {
+          id: "ai_gather_fast_moves",
+          title: "Fast AI Gather moves",
+          desc: "Fuzzy AI Gather walks to the next token as soon as it has seen the field again, instead of standing still for a fixed 0.2 seconds after every walk. Applies from the next macro start.",
+          type: { name: "checkbox", triggerFunction: saveGeneralTriggerFunction },
+        },
       ]);
       buildStandardContainer(parentOther, "Beesmas", "", [
         {

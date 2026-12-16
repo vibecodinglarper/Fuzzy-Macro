@@ -40,27 +40,29 @@ def moveTo(x,y, delay = 0.1):
 
 #pyautogui posts left button events without a click state, which makes WindowServer's gesture
 #handling lag on macOS 27. Post them the way pyautogui does, plus click state 1.
-def postLeftButton(eventType):
+def postLeftButton(eventType, pause=True):
     heartbeat()
     if IS_WINDOWS:
         #like key presses, a click while Roblox has no window would land on whatever is in front. Releases still go through.
         if eventType == "down" and robloxWindowGone():
             return
         ctypes.windll.user32.mouse_event(MOUSEEVENTF_LEFTDOWN if eventType == "down" else MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-        time.sleep(pag.PAUSE)
+        if pause:
+            time.sleep(pag.PAUSE)
         return
     event = Quartz.CGEventCreateMouseEvent(None, eventType, tuple(pag.position()), Quartz.kCGMouseButtonLeft)
     Quartz.CGEventSetIntegerValueField(event, Quartz.kCGMouseEventClickState, 1)
     Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
-    time.sleep(pag.PAUSE) #pyautogui pauses after every call
+    if pause:
+        time.sleep(pag.PAUSE) #pyautogui pauses after every call
 
 #send a single press/release; posting through both pynput and pyautogui doubled every event
-def mouseDown():
+def mouseDown(pause=True):
     if virtual_display.active(): virtual_display.state(require_window=True)
-    postLeftButton("down" if IS_WINDOWS else Quartz.kCGEventLeftMouseDown)
+    postLeftButton("down" if IS_WINDOWS else Quartz.kCGEventLeftMouseDown, pause)
 
-def mouseUp():
-    postLeftButton("up" if IS_WINDOWS else Quartz.kCGEventLeftMouseUp)
+def mouseUp(pause=True):
+    postLeftButton("up" if IS_WINDOWS else Quartz.kCGEventLeftMouseUp, pause)
 
 def moveBy(x = 0,y = 0, pause=True):
     if virtual_display.active(): virtual_display.state(require_window=True)

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from modules.misc import replay_log
 from modules.misc import move_calibration
+from modules.misc import gather_pacing
 from modules.misc.modelManager import CoreMLModel, import_coreml
 
 try:
@@ -1781,7 +1782,7 @@ def start_scanners(runtime, scan_fn, scan_interval, sprinkler_kwargs, anchor_kwa
 def next_scan_frame(runtime, scan_interval):
     """Newest captured frame, or a direct grab when the capture thread has nothing new."""
     after_id = int(runtime.get("token_last_frame_id", 0))
-    frame, frame_id, _ = wait_for_latest_frame(
+    frame, frame_id, frame_time = wait_for_latest_frame(
         runtime,
         after_id=after_id,
         timeout=max(scan_interval, 0.02),
@@ -1789,8 +1790,10 @@ def next_scan_frame(runtime, scan_interval):
     )
     if frame is None:
         frame = grab_frame(runtime)
+        frame_time = time.time()
     else:
         runtime["token_last_frame_id"] = frame_id
+    gather_pacing.note_scan_frame(runtime, frame_time)
     replay_log.note_frame(runtime, frame)
     move_calibration.note_frame()
     return frame
@@ -1905,6 +1908,7 @@ def walk_tracked(runtime, keyboard, tx, ty, tcfbkey, afcfbkey, tclrkey, afclrkey
         runtime["movement_active"] = False
         ended = time.time()
         if moved:
+            gather_pacing.note_walk(runtime, ended)
             move_calibration.note_move(runtime, target, (tx, ty), (tx * scale, ty * scale), ended)
         replay_log.log_move(runtime, tx, ty, segments, started, ended, pos_before, moved)
     return moved

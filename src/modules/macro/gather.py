@@ -3,6 +3,7 @@ import threading
 import traceback
 import modules.controls.mouse as mouse
 import modules.misc.settingsManager as settingsManager
+from modules.misc import gather_pacing
 from modules.misc.settings_defaults import FUZZY_AI_RUNTIME_DEFAULTS
 from modules.controls.sleep import INTERRUPT_NONE, InterruptRequested, is_stopped, pause_aware_time as time, paused_seconds, sleep
 from modules.gather_session import (
@@ -783,8 +784,10 @@ class GatherMixin:
                 if not self.acquireInventoryForGather():
                     stopGather()
                     return
+                fastMoves = gather_pacing.fast(self.setdat, pattern)
+                gather_pacing.start_pass()
                 try:
-                    mouse.mouseDown()
+                    mouse.mouseDown(pause=not fastMoves)
                 finally:
                     self._inventoryInteractionLock.release()
 
@@ -809,7 +812,9 @@ class GatherMixin:
                     self.fieldDriftCompensation.run(startLocationDimensions.get(normalized_field))
 
                 #cycle ends
-                mouse.mouseUp()
+                mouse.mouseUp(pause=not fastMoves)
+                if fastMoves:
+                    gather_pacing.end_pass()
                 #add gather time stat
                 if not isSproutGather:
                     self.hourlyReport.addHourlyStat("gathering_time", time.time()-patternStartTime)
