@@ -169,7 +169,7 @@ class Session:
         def film():
             while not done.is_set() and self.run.value:
                 self.picture(f"route-{time.time() - start:04.1f}s")
-                done.wait(1)
+                done.wait(0.4)
 
         camera = threading.Thread(target=film, daemon=True)
         camera.start()

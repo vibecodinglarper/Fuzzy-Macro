@@ -8,6 +8,7 @@ import os
 import modules.controls.mouse as mouse
 import modules.screen.ocr as ocr
 from modules.controls.sleep import is_stopped, pause_aware_time as time
+from modules.macro import gummy_bee
 from modules.misc import mask_choice
 from modules.screen.screenshot import mssScreenshot
 
@@ -121,6 +122,9 @@ class MaskMixin:
             if self.keyboard.currentSpeed() <= self.setdat["movespeed"] + 0.5:
                 return
             time.sleep(0.5)
+
+    def climbGummyBee(self):
+        return gummy_bee.climb(self)
 
     def playRoute(self, steps, movespeed=None):
         """Replay a recorded route: ("down"|"up", key), ("wait", seconds) and ("use", inventory item)."""
