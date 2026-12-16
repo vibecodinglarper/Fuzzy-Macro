@@ -1378,7 +1378,12 @@ def usesLegacyDiscordBot():
     return sys.version_info < (3, 8)
 
 @eel.expose
-def startAutoClickerTool(interval_ms=100, start_delay_seconds=3):
+def startAutoClickerTool(interval_ms=None, start_delay_seconds=None):
+    # a hotkey start has no form, so it uses the settings saved with the profile
+    if interval_ms is None or start_delay_seconds is None:
+        settings = settingsManager.loadAllSettings()
+        interval_ms = settings.get("autoclicker_interval_ms", 100)
+        start_delay_seconds = settings.get("autoclicker_start_delay_seconds", 3)
     result = _auto_clicker_runner.start(interval_ms, start_delay_seconds, getRunState())
     if result.get("ok"):
         _set_tool_presence("tool_auto_clicker")
@@ -1399,7 +1404,16 @@ def getAutoClickerStatus():
     return _auto_clicker_runner.get_status()
 
 @eel.expose
-def startAutoGiftedBasicBeeTool(capture_delay_seconds=3, pause_settings=None):
+def startAutoGiftedBasicBeeTool(capture_delay_seconds=None, pause_settings=None):
+    # a hotkey start has no form, so it uses the settings saved with the profile
+    if capture_delay_seconds is None:
+        settings = settingsManager.loadAllSettings()
+        capture_delay_seconds = settings.get("auto_gifted_basic_bee_delay", 3)
+        pause_settings = {
+            "pause_on_gifted_other": settings.get("auto_gifted_basic_bee_pause_gifted_other", True),
+            "pause_on_legendary": settings.get("auto_gifted_basic_bee_pause_legendary", False),
+            "pause_on_mythic": settings.get("auto_gifted_basic_bee_pause_mythic", True),
+        }
     return _auto_gifted_basic_bee_runner.start(capture_delay_seconds, getRunState(), pause_settings)
 
 @eel.expose
@@ -1761,6 +1775,9 @@ def clearRecentLogs():
         # Fallback to re-initializing if clear fails
         _recent_logs = []
 
+# the compact layout fits its tabs and bottom bar in this
+COMPACT_WINDOW_SIZE = (980, 660)
+
 def launch():
 
     import socket
@@ -1777,8 +1794,10 @@ def launch():
 
     port = get_free_port(8000, 100)
     port_url = f"http://localhost:{port}"
-    # The top navigation is chosen by the page address, so the window opens straight into it
-    start_url = f"{port_url}/" + ("?nav=top" if settingsManager.loadAllSettings().get("top_nav") else "")
+    # The layout is chosen by the page address, so the window opens straight into it
+    layout = settingsManager.loadAllSettings().get("gui_layout")
+    compact = layout not in ("side", "top")
+    start_url = f"{port_url}/" + ("" if compact else f"?nav={layout}")
 
     # Browsers let any site open a websocket to localhost, so refuse requests sent from another page's origin
     allowed_origins = {port_url, f"http://127.0.0.1:{port}"}
@@ -1804,7 +1823,7 @@ def launch():
     try:
         if not browser:
             raise EnvironmentError("no browser found")
-        eel.start('index.html', mode="custom", block=False, port=port, cmdline_args=appBrowser.command(browser, start_url))
+        eel.start('index.html', mode="custom", block=False, port=port, cmdline_args=appBrowser.command(browser, start_url, COMPACT_WINDOW_SIZE if compact else None))
     except EnvironmentError:
         print("No Chromium-based browser (Chrome, Ardia, Brave, Edge...) could be started. Opening in default browser...")
         openInDefaultBrowser()

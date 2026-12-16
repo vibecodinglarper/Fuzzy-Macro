@@ -7,37 +7,40 @@
     <script>
       const regularMobsParent = document.getElementById("kill-regular-tab");
       // Enable, fields (bugs found in more than one field), loot and minimum time between kills for each bug.
+      // The compact layout gives each bug its own box, so its settings don't repeat the bug's name.
       const regularMobSettings = (id, title, desc, fields) => [
-        { id, title, desc, type: { name: "checkbox", triggerFunction: saveProfileTriggerFunction } },
+        { id, title: compactNav ? "Kill" : title, desc, type: { name: "checkbox", triggerFunction: saveProfileTriggerFunction } },
         ...(fields
           ? [{
               id: `${id}_fields`,
-              title: `${title}: Fields`,
+              title: compactNav ? "Fields" : `${title}: Fields`,
               desc: "Fields the bug run kills them in. Quests ignore this.",
               type: { name: "multicheck", data: fields, variant: "chips", triggerFunction: saveProfileTriggerFunction },
             }]
           : []),
         {
           id: `${id}_loot`,
-          title: `${title}: Collect Loot`,
+          title: compactNav ? "Collect Loot" : `${title}: Collect Loot`,
           desc: "Walk the field for loot after the kill. Off leaves right away.",
           type: { name: "checkbox", triggerFunction: saveProfileTriggerFunction },
         },
         {
           id: `${id}_min_kill_interval`,
-          title: `${title}: Minimum Time Between Kills (Mins)`,
+          title: compactNav ? "Min Mins Between Kills" : `${title}: Minimum Time Between Kills (Mins)`,
           desc: "Minutes to wait after the last kill in any field. 0 kills whenever they respawn.",
           type: { name: "textbox", inputType: "int", inputLimit: 3, triggerFunction: saveProfileTriggerFunction },
         },
       ];
-      buildStandardContainer(regularMobsParent, "Regular Mobs 🐞", "", [
-        ...regularMobSettings("ladybug", "Ladybugs", "Kill and loot ladybugs", ["Strawberry", "Mushroom", "Clover"]),
-        ...regularMobSettings("rhinobeetle", "Rhino Beetles", "Kill and loot rhino beetles", ["Clover", "Blue Flower", "Bamboo", "Pineapple"]),
-        ...regularMobSettings("scorpion", "Scorpions", "Kill and loot scorpions", null),
-        ...regularMobSettings("mantis", "Mantises", "Kill and loot mantises", ["Pineapple", "Pine Tree"]),
-        ...regularMobSettings("spider", "Spider", "Kill and loot the spider", null),
-        ...regularMobSettings("werewolf", "Werewolf", "Kill and loot the werewolf", null),
-      ]);
+      const regularMobs = [
+        ["ladybug", "Ladybugs", "Kill and loot ladybugs", ["Strawberry", "Mushroom", "Clover"]],
+        ["rhinobeetle", "Rhino Beetles", "Kill and loot rhino beetles", ["Clover", "Blue Flower", "Bamboo", "Pineapple"]],
+        ["scorpion", "Scorpions", "Kill and loot scorpions", null],
+        ["mantis", "Mantises", "Kill and loot mantises", ["Pineapple", "Pine Tree"]],
+        ["spider", "Spider", "Kill and loot the spider", null],
+        ["werewolf", "Werewolf", "Kill and loot the werewolf", null],
+      ];
+      if (compactNav) regularMobs.forEach((mob) => buildStandardContainer(regularMobsParent, mob[1], "", regularMobSettings(...mob)));
+      else buildStandardContainer(regularMobsParent, "Regular Mobs 🐞", "", regularMobs.flatMap((mob) => regularMobSettings(...mob)));
 
       buildStandardContainer(regularMobsParent, "Respawn Time Modifiers", "", [
         {

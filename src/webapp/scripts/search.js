@@ -33,6 +33,7 @@ function searchRowPath(row) {
 
 //hidden by the macro for this setup (not just inside a sub-tab that isn't open)
 function searchRowHidden(row, panel, content) {
+  if (compactNav && gatherTableCell(row)) return false; // shown in the table above the panel instead
   for (let el = row; el && el !== panel && el !== content; el = el.parentElement) {
     if (getComputedStyle(el).display === "none") return true;
   }
@@ -83,6 +84,7 @@ function showSearchResult({ row, path }) {
   // the tab switches above show and hide panels, so wait for the layout before scrolling
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
+      row = (compactNav && gatherTableCell(row)) || row;
       row.scrollIntoView({ block: "center" });
       const focusTarget = row.matches("input:not([type=hidden]), select, textarea, button")
         ? row
@@ -101,7 +103,6 @@ function showSearchResult({ row, path }) {
   let active = -1;
 
   //Command on macOS, Control everywhere else (the Windows key is Meta there and shouldn't count)
-  const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   input.placeholder = `Search settings… ${isMac ? "⌘K" : "Ctrl+K"}`;
   input.setAttribute("aria-keyshortcuts", isMac ? "Meta+K" : "Control+K");
 

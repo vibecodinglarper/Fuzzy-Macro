@@ -12,6 +12,23 @@ function renderRunButtons(runState, settings) {
   const startBtn = document.getElementById("start-btn");
   const stopBtn = document.getElementById("stop-btn");
 
+  if (compactNav) {
+    // The compact window always shows all three buttons and greys out the ones that don't apply
+    const pauseBtn = document.getElementById("pause-btn");
+    const paused = runState === 6;
+    const set = (button, text, enabled) => {
+      if (button.textContent !== text) button.textContent = text;
+      button.disabled = !enabled;
+    };
+    set(startBtn, `Start [${startKey}]`, runState === 3);
+    set(pauseBtn, `${paused ? "Resume" : "Pause"} [${pauseKey}]`, runState === 2 || paused);
+    set(stopBtn, `Stop [${stopKey}]`, runState !== 3 && runState !== 0);
+    const state = document.getElementById("status-state");
+    state.dataset.state = runState;
+    state.textContent = { 0: "Stopping", 1: "Starting", 2: "Running", 3: "Stopped", 4: "Reconnecting", 6: "Paused" }[runState] || "Stopped";
+    return;
+  }
+
   if (runState === 2) {
     // Running: show Stop button
     if (startBtn) startBtn.classList.add("d-none");
@@ -112,6 +129,8 @@ function log(time = "", msg = "", color = "") {
   while (logs.childElementCount > MAX_LOG_ENTRIES) {
     logs.firstElementChild.remove();
   }
+  const statusNow = document.getElementById("status-now");
+  if (statusNow) statusNow.textContent = msg.split("<br>").filter(Boolean).join(" - ");
 
   filterLogs();
   if (!logEntry.hidden) logs.scrollTop = logs.scrollHeight;
@@ -783,17 +802,6 @@ $("#home-placeholder")
     // Start checking button state every 500ms
     if (!buttonStateInterval) buttonStateInterval = setInterval(checkAndUpdateButtonState, 500);
   }) //load home tab
-  // .on("click", "#pause-btn", async (event) => {
-  //   //pause/resume button - toggle between pause and resume
-  //   const runState = await eel.getRunState()();
-  //   if (runState === 2) {
-  //     // Running -> Pause
-  //     eel.pause();
-  //   } else if (runState === 6) {
-  //     // Paused -> Resume
-  //     eel.resume();
-  //   }
-  // })
   .on("click", "#clear-timers-btn", async (event) => {
     const btn = event.currentTarget;
     if (btn.classList.contains("active")) return;
@@ -840,6 +848,8 @@ $("#home-placeholder")
       await eel.clearRecentLogs()();
       const logs = document.getElementById("logs");
       if (logs) logs.innerHTML = "";
+      const statusNow = document.getElementById("status-now");
+      if (statusNow) statusNow.textContent = "Ready";
       filterLogs();
     }
   })
@@ -883,21 +893,12 @@ $("#home-placeholder")
 $(document)
   .on("click", "#start-btn", async (event) => {
     const settings = await loadAllSettings();
-    const stopKey = settings.stop_keybind || "F3";
     const runState = await eel.getRunState()();
-    const startBtn = document.getElementById("start-btn");
-    const stopBtn = document.getElementById("stop-btn");
 
     if (runState === 6) {
       // Paused -> resume
       await eel.resume()();
-      // Update button state optimistically (show stop button immediately)
-      if (startBtn) startBtn.classList.add("d-none");
-      if (stopBtn) {
-        stopBtn.classList.remove("d-none");
-        stopBtn.disabled = false;
-        stopBtn.textContent = `Stop [${stopKey}]`;
-      }
+      renderRunButtons(2, settings); // don't wait for the next poll
     } else {
       // Stopped -> start
       const result = await eel.start()();
@@ -905,26 +906,18 @@ $(document)
         alert(result.message);
         return;
       }
-      // Update button state optimistically (show stop button immediately)
-      if (startBtn) startBtn.classList.add("d-none");
-      if (stopBtn) {
-        stopBtn.classList.remove("d-none");
-        stopBtn.disabled = false;
-        stopBtn.textContent = `Stop [${stopKey}]`;
-      }
+      renderRunButtons(2, settings); // don't wait for the next poll
     }
   })
   .on("click", "#stop-btn", async (event) => {
     //stop button - stops the macro completely
-    const startBtn = document.getElementById("start-btn");
-    const stopBtn = document.getElementById("stop-btn");
-    if (startBtn) startBtn.classList.add("d-none");
-    if (stopBtn) {
-      stopBtn.classList.remove("d-none");
-      stopBtn.disabled = true;
-      stopBtn.textContent = "Stopping...";
-    }
+    renderRunButtons(0, cachedSettings);
     await eel.stop()();
+  })
+  .on("click", "#pause-btn", async () => {
+    const runState = await eel.getRunState()();
+    if (runState === 2) await eel.pause()();
+    else if (runState === 6) await eel.resume()();
   })
   .on("change", "#macro_mode", async (event) => {
     // Set flag to prevent updates during user interaction

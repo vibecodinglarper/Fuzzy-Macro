@@ -392,20 +392,24 @@ async function loadGatherPatterns() {
 }
 
 // Hidden patterns (Config > Other Settings) are left out, except the one the field already uses.
-function showGatherPatternOptions(currentShape) {
+function gatherPatternOptions(fieldName, currentShape) {
   const current = String(currentShape || "").toLowerCase();
   const isHidden = (pattern) =>
     hiddenGatherPatterns.includes(pattern.value.toLowerCase()) && pattern.value.toLowerCase() !== current;
-  const field = String(getSelectedGatherField()).toLowerCase().replaceAll("_", " ");
+  const field = String(fieldName).toLowerCase().replaceAll("_", " ");
   const supportsField = (pattern) =>
     pattern.supported_fields == null || pattern.supported_fields.includes(field);
-  setDropdownData("shape", gatherPatterns
+  return gatherPatterns
     .filter((pattern) => !isHidden(pattern) &&
       (supportsField(pattern) || pattern.value.toLowerCase() === current))
     .map((pattern) => supportsField(pattern) ? pattern : {
       ...pattern,
       label: `${pattern.label || pattern.name} (unavailable here; uses e_lol)`,
-    }));
+    });
+}
+
+function showGatherPatternOptions(currentShape) {
+  setDropdownData("shape", gatherPatternOptions(getSelectedGatherField(), currentShape));
 }
 
 function getSelectedGatherField() {
@@ -485,6 +489,7 @@ async function persistGatherField(fieldData) {
   const field = getInputValue("field");
   try {
     await eel.saveGatherEntry(fieldNo - 1, field, fieldData)();
+    if (compactNav) await refreshGatherTable();
   } catch (error) {
     alert(`Field ${fieldNo} settings were not saved: ${error?.errorText || error}`);
     await loadGatherEntryInputs();
@@ -505,7 +510,7 @@ function saveField() {
   fieldData = rememberGatherPatternPreset(fieldData, fieldData.shape);
   setActiveGatherFieldData(fieldData);
   updateGatherPatternUI();
-  persistGatherField(fieldData);
+  return persistGatherField(fieldData);
 }
 
 function saveFieldPatternChange() {
@@ -537,7 +542,7 @@ function saveFieldPatternChange() {
   showGatherPatternOptions(selectedPattern);
   loadInputs(fieldData);
   updateGatherPatternUI();
-  persistGatherField(fieldData);
+  return persistGatherField(fieldData);
 }
 //save the fields_enabled
 async function updateFieldEnable(ele) {
@@ -632,6 +637,7 @@ async function switchGatherTab(target) {
       settings.fields_enabled[fieldNo - 1];
     await loadGatherPatterns();
     await loadGatherEntryInputs();
+    if (compactNav) await refreshGatherTable();
   } finally {
     //a newer switch keeps its own load going; only the latest one reopens saving
     if (target.id.split("-")[1] === fieldNo) gatherEntryLoading = false;
@@ -652,6 +658,7 @@ async function runFieldOperation(operation) {
 
 $("#gather-placeholder")
   .load("../htmlImports/tabs/gather.html", async () => {
+    if (compactNav) buildGatherTable();
     renderGatherTabs(Math.max((await loadSettings()).fields.length, MIN_GATHER_FIELD_COUNT));
     await switchGatherTab(
       document.getElementById(getActiveSubtab("activeGatherSubtab", "field-1"))
@@ -697,6 +704,7 @@ $("#gather-placeholder")
         // refresh pattern dropdown
         await loadGatherPatterns();
         showGatherPatternOptions(getSelectedGatherPattern());
+        if (compactNav) await refreshGatherTable();
         const hiddenDropdown = document.getElementById("hidden_patterns");
         if (hiddenDropdown) {
           const hidden = getDropdownValue(hiddenDropdown);
@@ -736,6 +744,7 @@ $("#gather-placeholder")
 
       if (success) {
         await loadGatherEntryInputs();
+        if (compactNav) await refreshGatherTable();
         alert(
           `Reset Field ${fieldNo} (${currentFieldName}) to the default settings.`
         );
@@ -850,6 +859,7 @@ $("#gather-placeholder")
 
       if (result && result.success) {
         await loadGatherEntryInputs();
+        if (compactNav) await refreshGatherTable();
         // Hide the modal
         document.getElementById("import-modal").style.display = "none";
 

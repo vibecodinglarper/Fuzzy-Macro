@@ -62,12 +62,12 @@ async function saveHiddenPatterns(ele) {
 }
 
 //the page address picks the navigation (see index.html), so reload into the other one
-async function saveTopNav(ele) {
-  await saveSetting(ele, "general");
-  location.href = location.pathname + (ele.checked ? "?nav=top" : "");
+async function saveLayout(ele) {
+  if (!(await saveSetting(ele, "general"))) return;
+  location.href = `${location.pathname}?nav=${getDropdownValue(ele)}`;
 }
 
-//Sprinkler and item slots: Config > Bee Swarm with the sidebar, Boost > Hotbar with the top bar
+//Sprinkler and item slots: Config > Bee Swarm with the sidebar, Boost > Hotbar otherwise
 function hotbarItemSettings() {
   return [
     {
@@ -587,6 +587,8 @@ async function loadProfileList() {
       currentProfileDisplay.textContent = currentProfile;
     }
 
+    if (compactNav) showStatusProfiles(profiles, currentProfile);
+
     // Update profile list
     const profileList = document.getElementById("profile-list");
     if (profileList) {
@@ -741,6 +743,9 @@ async function refreshAllSettings() {
     }
 
     // SSA Roller settings are profile data outside loadInputs; refresh its form too.
+    if (typeof restoreToolInputs === "function") {
+      await restoreToolInputs();
+    }
     if (typeof restoreSsaRollerSettings === "function") {
       await restoreSsaRollerSettings();
     }

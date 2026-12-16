@@ -6,12 +6,14 @@
   <title>Fuzzy Macro</title>
   <link rel="stylesheet" href="styles/style.css" />
   <script>
-    // Config > App Settings > Appearance > Top Navigation opens the page with ?nav=top
-    const topNav = new URLSearchParams(location.search).get("nav") === "top";
+    // Config > App Settings > Appearance > Layout: ?nav=side, ?nav=top, anything else is the compact window
+    const navLayout = new URLSearchParams(location.search).get("nav");
+    const compactNav = navLayout !== "side" && navLayout !== "top";
+    const topNav = navLayout !== "side"; // the tabs are in a bar across the top
     if (topNav) {
       const link = document.createElement("link");
       link.rel = "stylesheet";
-      link.href = "styles/top-nav.css";
+      link.href = compactNav ? "styles/compact.css" : "styles/top-nav.css";
       link.blocking = "render"; // no flash of the sidebar layout
       document.head.append(link);
     }
@@ -53,7 +55,8 @@
         <button class="purple-button" id="start-btn">Start [F1]</button>
       </div>
       <!-- Sidebar: version and updates at the bottom, start/stop and mode on the Home tab.
-           Top bar: version by the title, start/stop and mode in the bar, update button in Config. -->
+           Top bar: version by the title, start/stop and mode in the bar, update button in Config.
+           Compact: start/pause/stop, status, mode, profile and version in the bar at the bottom. -->
       <div class="update-slot">
         <button id="update-btn" class="purple-button" onclick="startUpdate()">Check for Updates</button>
       </div>
@@ -90,12 +93,41 @@
       <div id="quests-placeholder" class="content"></div>
       <div id="tools-placeholder" class="content"></div>
     </main>
+
+    <footer id="status-bar" class="status-bar">
+      <div class="status-line">
+        <span id="status-state" class="status-state" data-state="3">Stopped</span>
+        <span id="status-now" class="status-now" aria-live="polite">Ready</span>
+      </div>
+      <div class="status-controls">
+        <label>Mode <span id="status-mode"></span></label>
+        <label>Profile <select id="status-profile"></select></label>
+      </div>
+    </footer>
+    <script>
+      if (compactNav) {
+        const bar = document.querySelector("#status-bar .status-controls");
+        const run = document.querySelector(".run-controls");
+        document.getElementById("status-mode").replaceWith(document.getElementById("macro_mode"));
+        const pause = document.createElement("button");
+        pause.id = "pause-btn";
+        pause.className = "purple-button";
+        pause.textContent = "Pause [F2]";
+        run.append(document.getElementById("start-btn"), pause, document.getElementById("stop-btn"));
+        bar.prepend(run);
+        bar.append(document.getElementById("version"));
+        document.querySelector(".app-title").remove();
+      } else {
+        document.getElementById("status-bar").remove();
+      }
+    </script>
   </div>
 
   <script type="text/javascript" src="/eel.js"></script>
   <script src="./scripts/script.js"></script>
   <script src="./scripts/tabs/tab.js"></script>
   <script src="./scripts/tabs/home.js"></script>
+  <script src="./scripts/gather-table.js"></script>
   <script src="./scripts/tabs/gather.js"></script>
   <script src="./scripts/tabs/config.js"></script>
   <script src="./scripts/tabs/collect.js"></script>
@@ -105,6 +137,7 @@
   <script src="./scripts/tabs/quests.js"></script>
   <script src="./scripts/tabs/tools.js"></script>
   <script src="./scripts/search.js"></script>
+  <script src="./scripts/compact.js"></script>
   <script>
     // Fetch version from version.txt and optionally append commit hash
     (async () => {

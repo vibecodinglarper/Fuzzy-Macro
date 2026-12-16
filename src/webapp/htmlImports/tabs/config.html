@@ -668,7 +668,8 @@
   <div id="other" class="sub-tab-panel" style="display: none">
     <script>
       const parentOther = document.getElementById("other");
-      buildStandardContainer(parentOther, "Display", "", [
+      // only macOS has the virtual display
+      if (isMac) buildStandardContainer(parentOther, "Display", "", [
         {
           id: "use_1080p_virtual_display",
           title: "Use virtual display",
@@ -690,7 +691,7 @@
           },
         },
       ]);
-      document.getElementById("use_1080p_virtual_display").setAttribute("aria-label", "Use virtual display");
+      document.getElementById("use_1080p_virtual_display")?.setAttribute("aria-label", "Use virtual display");
       buildStandardContainer(parentOther, "Detection Overlay", "", [
         {
           id: "ai_detection_overlay",
@@ -812,10 +813,18 @@
       ]);
       buildStandardContainer(parentOther, "Appearance", "", [
         {
-          id: "top_nav",
-          title: "Top Navigation",
-          desc: "Show the tabs in a bar across the top instead of the sidebar. The window reloads when you change this.",
-          type: { name: "checkbox", triggerFunction: "saveTopNav(this)" },
+          id: "gui_layout",
+          title: "Layout",
+          desc: "Compact fits a small window, with Start, Pause and Stop always at the bottom. Sidebar and Top Bar are the roomier layouts. The window reloads when you change this.",
+          type: {
+            name: "dropdown",
+            data: [
+              { label: "Compact", value: "compact" },
+              { label: "Sidebar", value: "side" },
+              { label: "Top Bar", value: "top" },
+            ],
+            triggerFunction: "saveLayout(this)",
+          },
         },
         {
           id: "gui_theme",
@@ -991,7 +1000,7 @@
       ]);
 
       // Standalone Export Debug container
-      buildStandardContainer(parentOther, "Export Debug", "Create a zip with your exported profile, recent logs, macOS + macro version and chip info.", [
+      buildStandardContainer(parentOther, "Export Debug", "Create a zip with your exported profile, recent logs, system and macro version, and chip info.", [
         {
           id: "export_debug_button",
           title: "Export Debug Folder",

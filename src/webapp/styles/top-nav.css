@@ -1,4 +1,4 @@
-/* Top navigation (Config > App Settings > Appearance). Loaded after style.css, only when the page is opened with ?nav=top. */
+/* Top bar layout (Config > App Settings > Appearance > Layout). Loaded after style.css, only when the page is opened with ?nav=top. */
 
 .app-container {
   flex-direction: column;

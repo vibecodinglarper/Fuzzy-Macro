@@ -331,6 +331,12 @@ DEFAULT_PROFILE_SETTINGS = {'fields_enabled': [True, False, False, False, False]
  'hotbar_buff_tool_slot7_use_every_format': 'secs',
  'hotbar_buff_tool_slot7_delay': 0,
  'alarms': [],
+ 'autoclicker_interval_ms': 100,
+ 'autoclicker_start_delay_seconds': 3,
+ 'auto_gifted_basic_bee_delay': 3,
+ 'auto_gifted_basic_bee_pause_gifted_other': True,
+ 'auto_gifted_basic_bee_pause_legendary': False,
+ 'auto_gifted_basic_bee_pause_mythic': True,
  'ssa_roller_settings': {},
  'mutation_rolling_settings': {'mutations': [], 'rolls': 100, 'neon': False, 'neon_limit': 1},
  'convert_balloon_every': 30,
@@ -993,7 +999,8 @@ DEFAULT_GENERAL_SETTINGS = {'use_1080p_virtual_display': False,
  'max_cannon_attempts': 3,
  'rejoin_attempts': 5,
  'gui_theme': 'Brown',
- 'top_nav': False,
+ # 'compact', 'side' (sidebar) or 'top' (top bar)
+ 'gui_layout': 'compact',
  # 'default' keeps the bundled font; otherwise the name of an installed font family
  'gui_font': 'default',
  # size of the macro window's text, in percent
