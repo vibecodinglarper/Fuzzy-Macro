@@ -222,6 +222,17 @@ def test_a_collect_is_reached_but_never_used(monkeypatch, tmp_path):
     assert row["outcome"] == "fail" and macro.calls.count("w") == 6 and "e" not in macro.calls
 
 
+def test_items_are_never_used(monkeypatch, tmp_path):
+    monkeypatch.setattr(FakeMacro, "runPath", lambda self, name: self.useItemInInventory("jelly beans"))
+    row, _ = attempt("collect:wealth_clock", monkeypatch, tmp_path, prompt="use the wealth clock")
+    assert row["outcome"] == "setup" and "item" in row["seen"]
+    (tmp_path / "paths" / "masks").mkdir(parents=True)
+    (tmp_path / "paths" / "masks" / "gummy.py").write_text("self.playRoute([\n    ('use', 'gumdrops'),\n])", encoding="utf-8")
+    assert jobs.all_tests(tmp_path, ["mask"]) == []
+    with pytest.raises(ValueError):
+        jobs.check_test("mask:gummy", tmp_path)
+
+
 def test_a_stopped_attempt_is_not_a_result(monkeypatch, tmp_path):
     assert attempt("field:rose", monkeypatch, tmp_path, running=0)[0]["outcome"] == "stopped"
 

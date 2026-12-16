@@ -143,7 +143,7 @@ class FakeMacro:
             elif action == "down":
                 self.keyboard.keyDown(value, False)
                 self.trace.add("press", 0, f"recorded {value}")
-            else:
+            elif action == "up":
                 self.keyboard.keyUp(value, False)
 
     def __getattr__(self, name):

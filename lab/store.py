@@ -83,6 +83,12 @@ class Store:
         return [json.loads(path.read_text(encoding="utf-8")) for path in sorted((self.folder / "done").glob("*.json"))]
 
 
+def uses_items(path):
+    """Mask routes say ("use", item); other paths call the inventory. The game script refuses these as well."""
+    text = path.read_text(encoding="utf-8")
+    return "useItemInInventory" in text or "('use'," in text or '("use",' in text
+
+
 def all_tests(root, kinds=KINDS):
     """Every test the routes in this checkout allow."""
     tests = []
@@ -91,7 +97,7 @@ def all_tests(root, kinds=KINDS):
             tests.append("reset")
             continue
         for path in sorted((Path(root) / "paths" / GROUPS[kind]).glob("*.py")):
-            if not (kind == "collect" and path.stem in NEVER):
+            if path.stem not in NEVER and not uses_items(path):
                 tests.append(f"{kind}:{path.stem}")
     return tests
 
@@ -103,8 +109,12 @@ def check_test(test, root):
         raise ValueError(f"unknown test '{test}': it starts with one of {', '.join(KINDS)}")
     if name in NEVER:
         raise ValueError(f"{name} is never tested: it uses up items or tickets")
-    if kind != "reset" and not (Path(root) / "paths" / GROUPS[kind] / f"{name}.py").is_file():
-        raise ValueError(f"there is no paths/{GROUPS[kind]}/{name}.py")
+    if kind != "reset":
+        path = Path(root) / "paths" / GROUPS[kind] / f"{name}.py"
+        if not path.is_file():
+            raise ValueError(f"there is no paths/{GROUPS[kind]}/{name}.py")
+        if uses_items(path):
+            raise ValueError(f"{name} is never tested: its route uses items")
     return test
 
 

@@ -29,6 +29,11 @@ class Attempts:
         self.session, self.macro, self.results = session, session.macro, results
         self.kind, _, self.name = test.partition(":")
         self.macro.setdat["sprinkler_type"] = ""  # one sprinkler is enough to see if this is the field
+        self.macro.useItemInInventory = self.no_items
+
+    @staticmethod
+    def no_items(*_args, **_kwargs):
+        raise SetupFailed("the route wanted to use an item, which tests never do")
 
     def ready(self, done, what):
         if not self.session.run.value:
