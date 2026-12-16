@@ -47,6 +47,7 @@ DEFAULT_SIM = {
     # Experiments for the sim's optimism (off by default, so earlier numbers don't change):
     "visible_only": False,       # offer the picker only tracks the real camera saw in the latest scan
     "move_overhead_s": None,     # pause at each new target (stop and scan); "auto" = measured, or seconds
+    "commit_moves": False,       # finish each walk before looking again, then stand still for move_overhead_s, like the macro
 }
 
 
@@ -258,6 +259,8 @@ def simulate(session, picker, values, tracks=None, params=None):
     overhead = params.get("move_overhead_s")
     overhead = measured_move_overhead(session) if overhead == "auto" else float(overhead or 0.0)
     visible_only = bool(params.get("visible_only"))
+    commit = bool(params.get("commit_moves"))
+    walking_to = None  # with commit_moves: where the current walk ends
     paused_until = None
 
     x = y = 0.0
@@ -275,12 +278,20 @@ def simulate(session, picker, values, tracks=None, params=None):
         while replan_index < len(replan_times) and replan_times[replan_index] <= t:
             replan_index += 1
             replan = True
-        if target is not None and (target.id in collected or t > target.expires):
+        if commit and walking_to is not None and math.hypot(walking_to[0] - x, walking_to[1] - y) <= 1e-6:
+            walking_to = None
+            if target is not None:
+                wasted += leg  # the token was gone by the time the walk ended
+            leg = 0.0
+            target = None
+            paused_until = t + overhead
+        committed = walking_to is not None or (commit and paused_until is not None and t < paused_until)
+        if not committed and target is not None and (target.id in collected or t > target.expires):
             wasted += leg
             leg = 0.0
             target = None
             replan = True
-        if replan or target is None:
+        if not committed and (replan or target is None):
             latest_scan = replan_times[replan_index - 1] if replan_index else None
             candidates = [
                 Candidate(tr.name, tr.class_id, tr.confidence, tr.x - x, tr.y - y, age=t - tr.first, track=tr)
@@ -293,7 +304,9 @@ def simulate(session, picker, values, tracks=None, params=None):
             if target is not None and new_target is not target:
                 wasted += leg
                 leg = 0.0
-            if overhead and new_target is not None and new_target is not target:
+            if commit:
+                walking_to = (new_target.x, new_target.y) if new_target is not None else None
+            elif overhead and new_target is not None and new_target is not target:
                 paused_until = t + overhead  # the macro stops and scans before each new move
             target = new_target
 
@@ -305,9 +318,11 @@ def simulate(session, picker, values, tracks=None, params=None):
             t += step
             continue
 
-        in_target_station = target is not None and target.station and math.hypot(target.x - x, target.y - y) <= params["station_radius"]
+        in_target_station = walking_to is None and target is not None and target.station and math.hypot(target.x - x, target.y - y) <= params["station_radius"]
         if in_target_station:
             gx, gy = x, y  # standing in the chosen station
+        elif walking_to is not None:
+            gx, gy = walking_to
         elif target is not None:
             gx, gy = target.x, target.y
         elif math.hypot(x, y) > 1.0:

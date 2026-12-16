@@ -124,6 +124,7 @@ def main(argv=None):
     parser.add_argument("--speed", type=float, default=None, help="simulated walk speed in tiles/s (default: measured)")
     parser.add_argument("--visible-only", action="store_true", help="sim: offer the picker only tracks seen in the latest real scan")
     parser.add_argument("--move-overhead", default=None, help="sim: pause at each new target, in seconds, or 'auto' to measure it from the recording")
+    parser.add_argument("--commit-moves", action="store_true", help="sim: finish each walk, then stand still for --move-overhead (auto unless given), like the macro")
     args = parser.parse_args(argv)
     paths = find_sessions(args.path)
     if not paths:
@@ -145,6 +146,9 @@ def main(argv=None):
             sim_params["visible_only"] = True
         if args.move_overhead:
             sim_params["move_overhead_s"] = args.move_overhead if args.move_overhead == "auto" else float(args.move_overhead)
+        if args.commit_moves:
+            sim_params["commit_moves"] = True
+            sim_params.setdefault("move_overhead_s", "auto")
         sim_params = sim_params or None
         print()
         for session in sessions:

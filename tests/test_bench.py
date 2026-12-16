@@ -104,6 +104,16 @@ def test_sim_experiments_only_lower_collection(synthetic):
     assert sim.measured_move_overhead(synthetic) >= 0.0
 
 
+def test_committed_moves_pay_for_every_pause(synthetic):
+    values = load_values("values_blue")
+    tracks = sim.build_tracks(synthetic)
+    picker = FuzzyPicker(synthetic.meta["pattern"])
+    run = {pause: sim.simulate(synthetic, picker, values, tracks=tracks, params={"commit_moves": True, "move_overhead_s": pause})
+           for pause in (0.0, 0.2, 1.0)}
+    assert run[0.0]["walked"] > run[0.2]["walked"] > run[1.0]["walked"] > 0
+    assert run[0.0]["collected"] > run[1.0]["collected"] > 0
+
+
 def test_cli_compares_profiles(synthetic, capsys):
     cli.main([str(synthetic.path), "--profile", "blue", "--profile", "blue-greedy"])
     out = capsys.readouterr().out
