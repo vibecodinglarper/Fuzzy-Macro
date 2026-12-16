@@ -12,6 +12,9 @@ from lab import store as jobs
 
 ROOT = Path(__file__).resolve().parents[1]
 GAME = Path(__file__).resolve().with_name("game.py")
+GAME_ITEMS = GAME.with_name("game_items.py")
+REJOIN = GAME.with_name("rejoin.py")
+REJOIN_SECONDS, REJOINS = 900, 3  # for one; and how many in a row may end without a single attempt
 START_SECONDS, ATTEMPT_SECONDS = 180, 240  # loading the text reader; one attempt with every retry the macro makes
 BUSY, GAME_CLOSED, HALTED = 3, 4, 5
 RELEASE_KEYS = ("import sys; sys.path.insert(0, '.'); from modules.controls.keyboard import keyboard; "
@@ -56,6 +59,8 @@ def prepare(checkout, commit):
     if not (checkout / ".git").exists():
         git("worktree", "add", "--detach", checkout, commit)
     git("checkout", "-q", "--force", "--detach", commit, cwd=checkout)
+    # The macro plays its patterns from this copy, which would otherwise stay at an earlier job's version.
+    shutil.copytree(checkout / "settings/defaults/patterns", checkout / "settings/patterns", dirs_exist_ok=True)
     copy_user_data(main_checkout(), checkout)
 
 
@@ -73,11 +78,20 @@ def run_job(store, job, checkout, hive=None):
     """The exit code of lab/game.py, or None if it hung and was ended."""
     folder = store.results_folder(job)
     (folder / "job.json").write_text(json.dumps({**job, "hive": hive}), encoding="utf-8")
+    try:
+        return play(GAME_ITEMS if job.get("items") else GAME, [folder / "job.json", folder], folder, checkout,
+                    START_SECONDS + job["runs"] * ATTEMPT_SECONDS)
+    except KeyboardInterrupt:
+        store.put_back(job)
+        raise
+
+
+def play(script, args, folder, checkout, seconds):
+    """Run one of the lab's game scripts in the checkout. Its exit code, or None if it took too long and was ended."""
     with open(folder / "log.txt", "a", encoding="utf-8") as log:
-        game = subprocess.Popen([sys.executable, "-u", str(GAME), str(folder / "job.json"), str(folder)],
-                                cwd=checkout / "src", stdout=log, stderr=subprocess.STDOUT)
+        game = subprocess.Popen([sys.executable, "-u", str(script), *map(str, args)], cwd=checkout / "src", stdout=log, stderr=subprocess.STDOUT)
         try:
-            return game.wait(START_SECONDS + job["runs"] * ATTEMPT_SECONDS)
+            return game.wait(seconds)
         except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(game.pid)] if sys.platform == "win32" else ["kill", "-9", str(game.pid)],
                            capture_output=True)
@@ -85,9 +99,17 @@ def run_job(store, job, checkout, hive=None):
             # A key that was down stays down after its process is gone.
             subprocess.run([sys.executable, "-c", RELEASE_KEYS], cwd=checkout / "src", capture_output=True)
             if isinstance(error, KeyboardInterrupt):
-                store.put_back(job)
                 raise
             return None
+
+
+def rejoin(store, checkout, if_disconnected=False):
+    """What lab/rejoin.py found: {"rejoined": bool, "why": ..., "hive": ...}."""
+    folder = store.folder / "results" / f"rejoin-{time.strftime('%Y%m%d-%H%M%S')}"
+    folder.mkdir(parents=True, exist_ok=True)
+    result = folder / "result.json"
+    play(REJOIN, [result, *(["--if-disconnected"] if if_disconnected else [])], folder, checkout, REJOIN_SECONDS)
+    return json.loads(result.read_text(encoding="utf-8")) if result.is_file() else {"rejoined": False, "why": f"it crashed, see {folder}"}
 
 
 def least_tested(store, commit, kinds):
@@ -97,8 +119,9 @@ def least_tested(store, commit, kinds):
     return min(tests, key=lambda test: sum(rows.get((test, commit), {}).get(part, 0) for part in ("runs", "setup")))
 
 
-def work(store, checkout, minutes=None, forever=False, hive=None, fill=None, say=print):
+def work(store, checkout, minutes=None, forever=False, hive=None, fill=None, say=print, rejoining=False):
     """Runs jobs until the queue is empty, the time is up or someone takes the PC back."""
+    rejoins = 0
     end = time.time() + minutes * 60 if minutes else None
     while end is None or time.time() < end:
         if macro_running():
@@ -121,7 +144,24 @@ def work(store, checkout, minutes=None, forever=False, hive=None, fill=None, say
             say(f"  can't check that out: {error}")
             store.finish(job, "no checkout")
             continue
+        tried = len(store.attempts(job))
         code = run_job(store, job, checkout, hive)
+        new = store.attempts(job)[tried:]
+        if any(row["outcome"] in (jobs.PASS, jobs.FAIL) for row in new):
+            rejoins = 0
+        # A disconnected Roblox stays open, and then no route gets its turn.
+        lost = code == GAME_CLOSED or (code == 0 and new and all(row["outcome"] == jobs.SETUP for row in new))
+        if rejoining and lost and rejoins < REJOINS:
+            answer = rejoin(store, checkout, if_disconnected=code == 0)
+            if answer.get("stopped"):
+                code = HALTED
+            elif answer["rejoined"]:
+                rejoins, hive = rejoins + 1, answer.get("hive") or hive
+                store.put_back(job)
+                say(f"  disconnected; rejoined at hive {hive}. The job starts over.")
+                continue
+            elif code == GAME_CLOSED:
+                say(f"  couldn't rejoin: {answer['why']}")
         if code in (BUSY, GAME_CLOSED, HALTED):
             why = {BUSY: "another route tool is using Roblox", GAME_CLOSED: "Roblox is closed", HALTED: "stopped with F3 or by switching windows"}[code]
             store.put_back(job)

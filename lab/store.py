@@ -11,9 +11,11 @@ import itertools
 import json
 import math
 import os
+import re
 import socket
 import time
 import uuid
+from collections import Counter
 from pathlib import Path
 
 PASS, FAIL, SETUP, STOPPED = "pass", "fail", "setup", "stopped"
@@ -36,9 +38,9 @@ class Store:
         for name in ("queue", "running", "done", "results"):
             (self.folder / name).mkdir(parents=True, exist_ok=True)
 
-    def add(self, test, commit, runs=5, priority=5, note=""):
+    def add(self, test, commit, runs=5, priority=5, note="", items=None):
         job = {"id": f"{priority}-{time.strftime('%Y%m%d-%H%M%S')}-{next(_added):04d}-{uuid.uuid4().hex[:4]}", "test": test, "commit": commit,
-               "runs": runs, "note": note}
+               "runs": runs, "note": note, **({"items": items} if items else {})}
         self._write(self.folder / "queue" / f"{job['id']}.json", job)
         return job
 
@@ -106,8 +108,24 @@ def all_tests(root, kinds=KINDS):
     return tests
 
 
-def check_test(test, root):
-    """The test's name if it can run, else a ValueError saying why not."""
+def item_uses(path):
+    """{item: times one run uses it} for a recorded route."""
+    return dict(Counter(re.findall(r"""\(['"]use['"],\s*['"]([^'"]+)['"]\)""", path.read_text(encoding="utf-8"))))
+
+
+def share_items(test, root, runs, allowed):
+    """What a batch of `runs` may use up, taken from the total in `allowed`. A ValueError when that isn't enough."""
+    kind, _, name = test.partition(":")
+    needed = {item: count * runs for item, count in item_uses(Path(root) / "paths" / GROUPS[kind] / f"{name}.py").items()}
+    for item, count in needed.items():
+        if allowed.get(item, 0) < count:
+            raise ValueError(f"{test} needs {count} more {item}, and only {allowed.get(item, 0)} are left of the amount you allowed")
+        allowed[item] -= count
+    return needed
+
+
+def check_test(test, root, items=None):
+    """The test's name if it can run, else a ValueError saying why not. `items` are the amounts it may use up."""
     kind, _, name = test.partition(":")
     if kind not in KINDS:
         raise ValueError(f"unknown test '{test}': it starts with one of {', '.join(KINDS)}")
@@ -117,8 +135,9 @@ def check_test(test, root):
         path = Path(root) / "paths" / GROUPS[kind] / f"{name}.py"
         if not path.is_file():
             raise ValueError(f"there is no paths/{GROUPS[kind]}/{name}.py")
-        if uses_items(path):
-            raise ValueError(f"{name} is never tested: its route uses items")
+        if uses_items(path) and not (items and kind == "mask"):
+            raise ValueError(f"{name} uses items. Say how many it may use up, e.g. --items gumdrops=10" if kind == "mask" else
+                             f"{name} is never tested: its route uses items")
     return test
 
 

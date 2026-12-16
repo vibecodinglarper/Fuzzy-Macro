@@ -36,7 +36,31 @@ python -m lab run --forever                  wait for new jobs (for a PC that do
 queue. Roblox has to be open with the hive claimed, and the macro stopped. If the hive isn't the one in the settings,
 add `--hive N`.
 
-The runner never presses E at a destination, converts, buys or uses items. Routes that use up items can't be queued.
+After a disconnect the run ends, unless you add `--rejoin`: then it joins the private server from the settings again, claims
+a hive and plays the interrupted job once more. It never joins a public server, and gives up after three rejoins in a row
+without a result.
+
+The runner never presses E at a destination, converts or buys. Routes that use up items are refused, except mask routes
+with an amount the player agreed to:
+```
+python -m lab add mask:gummy --runs 10 --items gumdrops=10
+```
+That is the most all these jobs together can use, also when one is interrupted and starts over.
+
+## Compare whole gathers
+```
+python -m lab gather check               drift recovery, fast moves and the whole field, in Blue Flower and Pine Tree
+python -m lab gather versus --field "pine tree" --switch fast --pairs 3       off and on in turn
+python -m lab gather masks               the automatic mask switch in real gathers; uses up to 2 gumdrops, ends with Diamond on
+python -m lab gather show                the last results again, offline
+```
+`--dry-run` lists the gathers and how long they take, without touching the game. Unlike the route tests, these are the macro's
+own gathers: they **convert honey** and take over the PC for the whole time. They run on a copy of the player's settings with
+hunts, boosts and everything else off, so nothing has to be put back. Don't compare gathers with different masks on.
+
+Each gather is recorded, and the table shows token value and tokens per minute, how many scans had no target, the longest
+time without finding the sprinkler again ("lost for") and honey per hour. "better" needs three pairs that all agree.
+Honey also depends on boosts and how full the bag was, so trust the token value first.
 
 ## Look at the results
 ```
@@ -53,8 +77,7 @@ the game can't notice need only the tests.
 
 ## A second PC
 Not set up yet. It needs the repository, the macro's Python, and `FUZZY_LAB_HOME` pointing at a shared folder. Branches have to
-be pushed before they are queued. Still missing for unattended days: rejoining after a disconnect. The runner stops
-when Roblox closes.
+be pushed before they are queued. For unattended days use `run --forever --rejoin`, with a private server link in its settings.
 
 ## Backups
 `lab/backup.py` snapshots every checkout, unfinished work included. On mango's PC a copy in

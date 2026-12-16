@@ -57,6 +57,9 @@ person owns, and go by what they say about the way there.
    `python -m modules.submacros.routeTools swap demon --hive 1`
    It should print `Shop read: equip` twice, then `equipped`, then `SWAP: the mask is on`. Compare the honey total in
    the first and last picture.
+   Then save the mask's icon, so the macro can see it is on without a trip: take any picture of this run with the
+   new mask on and the hotbar showing, and run `python -m modules.misc.worn_mask demon <picture>`. Look at the
+   `src/images/masks/demon.png` it made, and commit it with the route.
 7. **Commit.** Check `tests/mask_pages/<mask>.json` for player names and delete those lines. Update the table above.
    Run `python -m pytest tests -q` from the repo root. Stage only this mask's files: the route, the page and this
    table. `git pull --rebase origin main`, then push to `main`.
