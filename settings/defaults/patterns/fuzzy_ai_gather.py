@@ -700,6 +700,8 @@ def _clear_targets(runtime):
 
 
 def _recalibrate(runtime):
+    if not agc.sprinkler_recovery.may_search(runtime):
+        return False
     _debug_log(
         f"recalibrating from pos=({runtime['current_x']:.2f},{runtime['current_y']:.2f}) moves={runtime['movement_count']}",
         min_interval=1.0,
@@ -708,6 +710,7 @@ def _recalibrate(runtime):
     result = _find_sprinkler_with_retry(runtime)
     if not result:
         _debug_log("recalibration failed: no sprinkler found", min_interval=1.0, key="recalibrate_failed")
+        agc.sprinkler_recovery.search_failed(runtime)
         return False
 
     tx, ty, distance, _label, _confidence = result[:5]

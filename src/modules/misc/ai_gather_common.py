@@ -12,6 +12,7 @@ from pathlib import Path
 from modules.misc import replay_log
 from modules.misc import move_calibration
 from modules.misc import gather_pacing
+from modules.misc import sprinkler_recovery
 from modules.misc.modelManager import CoreMLModel, import_coreml
 
 try:
@@ -1025,6 +1026,7 @@ def find_sprinkler(
     best_distance = float("inf")
     best_any = None
     best_any_distance = float("inf")
+    outside = []
     status = "no_detection"
     for box, class_id, confidence in detections:
         label = LABELS_SPRINKLER.get(class_id)
@@ -1045,6 +1047,8 @@ def find_sprinkler(
                 abs(runtime.get("current_x", 0.0) + tx - field_center[0]) > half_right + FIELD_BOUND_MARGIN
                 or abs(runtime.get("current_y", 0.0) + ty - field_center[1]) > half_forward + FIELD_BOUND_MARGIN
             ):
+                if confidence >= confidence_threshold and (not target_label or label == target_label):
+                    outside.append((tx, ty, distance, label, confidence, scaled_box))
                 continue
 
         if confidence < confidence_threshold:
@@ -1066,6 +1070,10 @@ def find_sprinkler(
             best_distance = distance
             best = (tx, ty, distance, label, confidence, scaled_box)
 
+    if best:
+        sprinkler_recovery.note_inside(runtime)
+    else:
+        best = sprinkler_recovery.trusted(runtime, outside)
     overlay_detection = best or best_any
     if overlay_detection:
         tx, ty, distance, label, confidence, scaled_box = overlay_detection
