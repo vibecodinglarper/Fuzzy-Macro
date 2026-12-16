@@ -21,7 +21,7 @@ agent checks, replays and commits it. Commands run from `src/` with the macro's 
 | --- | --- | --- |
 | diamond | Diamond Room, past the Cloud Obby | done, take 4 |
 | demon | Lava Obby, behind the Honey Dispenser | to record; the default for red fields |
-| gummy | Gummy Bear's Lair: gumdrops on top of the Gummy Bee; needs the Goo Hotshot Badge | take 1 with the climb in `gummy_bee.py`; replay 2 of 2, then the first swap missed the Gummy Bee twice; fixed, to retest |
+| gummy | Gummy Bear's Lair: gumdrops on top of the Gummy Bee; needs the Goo Hotshot Badge | take 3, which lands on the Gummy Bee, checked by `gummy_bee.py`; final version: replay 3 of 3, and a real swap |
 | honey | Ace Shop, Badge Bearer's Guild | to record |
 | bubble | Blue HQ | to record |
 | fire | Red HQ | to record |

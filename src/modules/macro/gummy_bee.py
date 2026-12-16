@@ -1,7 +1,8 @@
 """Climb onto the Gummy Bee, the purple cube floating over its claim pad.
 
-Gumdrops only open Gummy Bear's lair from on top of it. A flight from the cannon lands a few studs to either side,
-so the last bit is steered by where the cube is on screen: the player is always in the middle.
+Gumdrops only open Gummy Bear's lair from on top of it. The flight from the cannon lands on the pad, but up to 9 studs
+to the side and often too close, where a jump only hits the cube from below. So: one look, one step sideways, one step
+back, one jump. A miss isn't patched up on the pad: the trip starts over.
 """
 import cv2
 import numpy as np
@@ -11,16 +12,15 @@ from modules.screen.screenshot import mssScreenshotNP
 
 PURPLE = (135, 60, 90), (158, 200, 235)
 TEAL = (78, 130, 130), (92, 255, 255)
-TRIES = 6
-CUBE_STUDS = 3.4
-CENTERED = 0.6  # studs
-MAX_STEP = 4.0  # studs sideways at once; the pad is only about 12 wide
-ON_TOP = 0.53, 1.7  # the cube is at least this far down the screen, and within this many studs sideways
-JUMP_WALK = 0.42  # seconds of walking in the jump
-# Where the cube is on screen when that jump lands on it: 4 of 4 from 0.36-0.37, none from 0.40 (too far) or under 0.35.
-JUMP_HEIGHT, HEIGHT_SLACK = 0.365, 0.012
-STUDS_PER_HEIGHT = 60  # roughly, walking towards the cube or away from it
-LOOKS = 12  # per jump
+CUBE_STUDS = 6.6  # from how far the cube moved on screen for walks of a known length
+CENTERED = 1.2  # studs
+ON_TOP = 0.53, 3.3  # the cube is at least this far down the screen, and within this many studs sideways
+# How far down the screen the cube is. Closer is lower, as the camera looks down on it. A jump from 0.36-0.37 landed
+# on top in 4 of 5 tries, from 0.40 and up in none. Under 0.33 the player is on the ledge below the pad.
+JUMP_FROM, ON_PAD = 0.365, 0.33
+STUDS_PER_HEIGHT = 260  # three steps back of a known length moved it 254 to 336 studs per screen height
+MAX_STEP = 9.0  # studs
+JUMP_WALK = 0.42  # seconds
 
 
 def find_cube(image):
@@ -62,54 +62,41 @@ def _look(macro):
     return None if cube is None else ((cube[0] - image.shape[1] / 2) / cube[2] * CUBE_STUDS, cube[1] / image.shape[0])
 
 
-def _walk(macro, key, studs):
-    macro.keyboard.walk(key, studs / 28, False)
-
-
-def _next_step(seen):
-    """(key, studs) towards the spot to jump from, or None when there."""
-    if seen is None:
-        return "s", 4  # under the player or behind the camera, after a jump went past it
-    side, height = seen
-    if abs(side) > CENTERED:
-        return "d" if side > 0 else "a", min(abs(side), MAX_STEP)
-    off = height - JUMP_HEIGHT
-    if abs(off) > HEIGHT_SLACK:
-        return "w" if off > 0 else "s", min(max(abs(off) * STUDS_PER_HEIGHT, 0.7), MAX_STEP)
-    return None
-
-
-def _jump(macro):
-    macro.keyboard.keyDown("w", False)
-    macro.keyboard.keyDown("space", False)
-    try:
-        time.sleep(0.1)
-        macro.keyboard.keyUp("space", False)
-        time.sleep(JUMP_WALK - 0.1)
-    finally:
-        macro.keyboard.keyUp("space", False)
-        macro.keyboard.keyUp("w", False)
-    time.sleep(1.2)
+def _step(macro, studs, towards, away):
+    """Walk once, if it's far enough to matter."""
+    if abs(studs) > CENTERED:
+        macro.keyboard.walk(towards if studs > 0 else away, min(abs(studs), MAX_STEP) / 28, False)
 
 
 def climb(macro):
     """True once the player stands on the Gummy Bee."""
     time.sleep(0.8)
-    for _ in range(TRIES):
-        for _ in range(LOOKS):
-            if is_stopped():
-                return False
-            seen = _look(macro)
-            print(f"Gummy Bee: {'not seen' if seen is None else f'{seen[0]:+.1f} studs sideways, height {seen[1]:.3f}'}")
-            if seen is not None and seen[1] >= ON_TOP[0]:
-                if on_top(macro):
-                    return True
-                continue  # still falling
-            step = _next_step(seen)
-            if step is None:
-                print("Gummy Bee: jumping")
-                _jump(macro)
-                break
-            _walk(macro, *step)
-            time.sleep(0.4)
-    return on_top(macro)
+    if on_top(macro):  # the flight sometimes ends there
+        return True
+    seen = _look(macro)
+    if seen is None or seen[1] < ON_PAD or is_stopped():
+        print(f"Gummy Bee: not on its pad, {seen}")
+        return False
+    side, close = seen[0], (seen[1] - JUMP_FROM) * STUDS_PER_HEIGHT
+    print(f"Gummy Bee: {side:+.1f} studs sideways, {close:+.1f} too close")
+    _step(macro, side, "d", "a")
+    if seen[1] >= ON_TOP[0]:  # up there already, on a wing: the step sideways is all it takes
+        time.sleep(0.4)
+        return on_top(macro)
+    _step(macro, close, "s", "w")
+    time.sleep(0.4)
+    print(f"Gummy Bee: jumping from {_look(macro)}")
+    keyboard = macro.keyboard
+    keyboard.keyDown("w", False)
+    keyboard.keyDown("space", False)
+    try:
+        time.sleep(0.1)
+        keyboard.keyUp("space", False)
+        time.sleep(JUMP_WALK - 0.1)
+    finally:
+        keyboard.keyUp("space", False)
+        keyboard.keyUp("w", False)
+    time.sleep(1)
+    climbed = on_top(macro)
+    print("Gummy Bee: on top" if climbed else "Gummy Bee: missed")
+    return climbed

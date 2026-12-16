@@ -31,27 +31,25 @@ def test_the_cube_is_found_and_bees_are_not():
 
 
 class Player:
-    """Stands `side` studs left of the cube and `far` studs too far back; a jump only lands on it when lined up."""
+    """Stands `side` studs left of the cube and `close` studs too close; a jump only lands on it when lined up."""
 
-    def __init__(self, side, reachable=True, far=0.0):
-        self.far, self.falling = far, 0
-        self.side, self.reachable, self.top, self.jumps = side, reachable, False, 0
+    def __init__(self, side, reachable=True, close=0.0):
+        self.close = close
+        self.side, self.reachable, self.top, self.keys = side, reachable, False, []
         self.keyboard = self
 
-    def walk(self, key, seconds, _haste):
-        self.side += {"d": -1, "a": 1}.get(key, 0) * seconds * 28
-        self.far += {"w": -1, "s": 1}.get(key, 0) * seconds * 28
-
     def look(self):
-        if self.falling:
-            self.falling -= 1
-            return None
-        return self.side, 0.61 if self.top else 0.365 + self.far / 60
+        return self.side, 0.61 if self.top else 0.365 + self.close / gummy_bee.STUDS_PER_HEIGHT
+
+    def walk(self, key, seconds, _haste):
+        self.keys.append(key)
+        self.side += {"d": -1, "a": 1}.get(key, 0) * seconds * 28
+        self.close += {"w": 1, "s": -1}.get(key, 0) * seconds * 28
 
     def keyDown(self, key, _pause):
+        self.keys.append(key)
         if key == "space":
-            self.jumps += 1
-            self.top = self.reachable and abs(self.side) < 1 and abs(self.far) < 1
+            self.top = self.reachable and abs(self.side) < 1.5 and abs(self.close) < 1.5
 
     def keyUp(self, _key, _pause):
         pass
@@ -64,23 +62,35 @@ def quick(monkeypatch):
     monkeypatch.setattr(gummy_bee, "_look", lambda player: player.look())
 
 
-def test_lines_up_before_jumping():
-    for side in (4.5, -6.0, 0.2):
-        for far in (0, 2.1, -4):  # 2.1 is the 0.40 that the jump fell short from in game
-            player = Player(side, far=far)
-            assert gummy_bee.climb(player) and player.jumps == 1
+@pytest.mark.parametrize("side, close, keys", [(8.2, 5.8, "ds"), (-3.0, 0, "a"), (0.2, 4, "s"), (0, -3, "w"), (0.2, 0.5, "")])
+def test_one_step_each_way_then_one_jump(side, close, keys):
+    player = Player(side, close=close)
+    assert gummy_bee.climb(player)
+    assert player.keys == [*keys, "w", "space"]
 
 
-def test_already_on_top_does_nothing():
-    player = Player(0.6)
+def test_from_a_wing_one_step_sideways_is_enough():
+    player = Player(-6.7)  # from a flight in game
     player.top = True
-    assert gummy_bee.climb(player) and player.jumps == 0
+    assert gummy_bee.climb(player) and player.keys == ["a"]
 
 
-def test_gives_up_instead_of_using_gumdrops_elsewhere():
+def test_nothing_is_tried_from_the_ledge_below_the_pad():
+    player = Player(0)
+    player.look = lambda: (6.0, 0.217)  # from a flight in game that was too short
+    assert not gummy_bee.climb(player) and player.keys == []
+
+
+def test_a_flight_that_ends_on_the_cube_needs_nothing():
+    player = Player(0.8)
+    player.top = True
+    assert gummy_bee.climb(player) and player.keys == []
+
+
+def test_a_miss_is_not_patched_up():
     player = Player(2, reachable=False)
     assert not gummy_bee.climb(player)
-    assert player.jumps == gummy_bee.TRIES
+    assert player.keys.count("space") == 1
 
 
 @pytest.mark.parametrize("reachable", (True, False))
@@ -93,11 +103,3 @@ def test_the_route_only_uses_gumdrops_on_top(reachable):
     exec((Path(__file__).parents[1] / "paths" / "masks" / "gummy.py").read_text(encoding="utf-8"), {}, {"self": player})
     assert (("use", "gumdrops") in played) == reachable
     assert played.count(("down", "e")) == 1  # the cannon's; the shop is opened by its prompt
-
-
-def test_a_flight_that_ends_on_the_cube_is_not_followed_by_a_jump():
-    player = Player(0.8)
-    player.top, player.falling = True, 0
-    looks = iter([(0.8, 0.63), (0.8, 0.45), (0.8, 0.63), (0.8, 0.63), (0.8, 0.63)])  # seen, still settling, then steady
-    player.look = lambda: next(looks)
-    assert gummy_bee.climb(player) and player.jumps == 0
