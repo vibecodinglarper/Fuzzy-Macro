@@ -728,6 +728,68 @@
           type: { name: "checkbox", triggerFunction: saveGeneralTriggerFunction },
         },
       ]);
+      buildStandardContainer(parentOther, "Masks", "", [
+        {
+          id: "mask_auto_equip",
+          title: "Put on the right mask",
+          desc: "Before a gather of 5 minutes or more, go to the mask's shop and put it on if it isn't on yet. Only masks you own, and only where a route has been recorded. It never buys anything.",
+          type: { name: "checkbox", triggerFunction: saveGeneralTriggerFunction },
+        },
+        {
+          id: "mask_blue_fields",
+          title: "Mask for blue fields",
+          desc: "Blue Flower, Bamboo, Pine Tree and Stump.",
+          type: {
+            name: "dropdown",
+            data: [
+              { label: "Leave as is", value: "leave" },
+              { label: "Diamond Mask", value: "diamond" },
+              { label: "Demon Mask", value: "demon" },
+              { label: "Gummy Mask", value: "gummy" },
+              { label: "Honey Mask", value: "honey" },
+              { label: "Bubble Mask", value: "bubble" },
+              { label: "Fire Mask", value: "fire" },
+            ],
+            triggerFunction: saveGeneralTriggerFunction,
+          },
+        },
+        {
+          id: "mask_red_fields",
+          title: "Mask for red fields",
+          desc: "Mushroom, Strawberry, Rose and Pepper.",
+          type: {
+            name: "dropdown",
+            data: [
+              { label: "Leave as is", value: "leave" },
+              { label: "Diamond Mask", value: "diamond" },
+              { label: "Demon Mask", value: "demon" },
+              { label: "Gummy Mask", value: "gummy" },
+              { label: "Honey Mask", value: "honey" },
+              { label: "Bubble Mask", value: "bubble" },
+              { label: "Fire Mask", value: "fire" },
+            ],
+            triggerFunction: saveGeneralTriggerFunction,
+          },
+        },
+        {
+          id: "mask_white_fields",
+          title: "Mask for white fields",
+          desc: "Every other field.",
+          type: {
+            name: "dropdown",
+            data: [
+              { label: "Leave as is", value: "leave" },
+              { label: "Diamond Mask", value: "diamond" },
+              { label: "Demon Mask", value: "demon" },
+              { label: "Gummy Mask", value: "gummy" },
+              { label: "Honey Mask", value: "honey" },
+              { label: "Bubble Mask", value: "bubble" },
+              { label: "Fire Mask", value: "fire" },
+            ],
+            triggerFunction: saveGeneralTriggerFunction,
+          },
+        },
+      ]);
       buildStandardContainer(parentOther, "Beesmas", "", [
         {
           id: "beesmas_override",

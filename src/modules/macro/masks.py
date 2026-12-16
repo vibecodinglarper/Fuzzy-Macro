@@ -1,0 +1,123 @@
+"""Puts the right mask on before a gather.
+
+The shop screen is the only place known to say for certain which mask is worn, so the first gather that wants a mask
+goes and looks. After that the macro knows, and only travels again when a field wants a different one.
+"""
+import os
+
+import modules.controls.mouse as mouse
+import modules.screen.ocr as ocr
+from modules.controls.sleep import is_stopped, pause_aware_time as time
+from modules.misc import mask_choice
+from modules.screen.screenshot import mssScreenshot
+
+ATTEMPTS = 2
+HASTE_WAIT = 30  # seconds to let haste from the last gather run out; routes are replayed by time
+CONFIRM_READS = 6
+
+
+class MaskMixin:
+    def ensureMask(self, field, minutes=None):
+        """Returns True if the mask this field wants is known to be on. The gather goes ahead either way."""
+        mask = mask_choice.wanted_mask(self.setdat, field, minutes)
+        if mask is None:
+            return False
+        if getattr(self, "wornMask", None) == mask:
+            return True
+        skipped = self.__dict__.setdefault("skippedMasks", set())
+        if mask in skipped:
+            return False
+        name = f"{mask.title()} Mask"
+        if not os.path.isfile(f"../paths/masks/{mask}.py"):
+            skipped.add(mask)
+            self.logger.webhook("", f"No route to the {name} yet, so it won't be put on. Record one with the route recorder", "orange")
+            return False
+
+        state = mask_choice.UNKNOWN
+        for attempt in range(ATTEMPTS):
+            self.logger.webhook("", f"Travelling: {name}, Attempt {attempt + 1}", "light blue")
+            if not self.travelViaCannon(name) or is_stopped():
+                return False
+            self._waitForHasteToEnd()
+            self.location = "collect"
+            self.runPath(f"masks/{mask}")
+            if is_stopped():
+                return False
+            state = self._equipFromShop(mask)
+            if state != mask_choice.UNKNOWN or is_stopped():
+                break
+            self.logger.webhook("", f"Couldn't see the {name} in its shop", "orange", "screen")
+            self.reset(convert=False)
+
+        if state == mask_choice.EQUIPPED:
+            self.wornMask = mask
+            self.logger.webhook("", f"{name} is on", "bright green", "screen")
+        else:
+            skipped.add(mask)
+            why = "it isn't owned" if state == mask_choice.NOT_OWNED else "its shop couldn't be reached or read"
+            self.logger.webhook("", f"Leaving the {name} for the rest of this session: {why}", "orange")
+        if self.location != "spawn" and not is_stopped():
+            self.reset(convert=False)
+        return state == mask_choice.EQUIPPED
+
+    def _readMaskShop(self, mask):
+        window = self.robloxWindow
+        image = mssScreenshot(window.mx, window.my, window.mw, window.mh)
+        state, box = mask_choice.read_shop(ocr.ocrRead(image), mask)
+        if box is None:
+            return state, None
+        x, y = mask_choice.box_center(box)
+        # A Retina capture has more pixels than the window has points.
+        scale = image.width / window.mw
+        return state, (window.mx + x / scale, window.my + y / scale)
+
+    def _equipFromShop(self, mask):
+        time.sleep(1)
+        state, button = self._readMaskShop(mask)
+        if state != mask_choice.EQUIP:
+            return state
+        # Read twice: a button that moved or changed in between is not clicked.
+        time.sleep(0.3)
+        state, again = self._readMaskShop(mask)
+        if state != mask_choice.EQUIP or max(abs(button[0] - again[0]), abs(button[1] - again[1])) > 5:
+            return state if state != mask_choice.EQUIP else mask_choice.UNKNOWN
+        mouse.moveTo(*again)
+        mouse.click()
+        self.wornMask = None
+        for _ in range(CONFIRM_READS):
+            time.sleep(0.5)
+            if is_stopped():
+                break
+            if self._readMaskShop(mask)[0] == mask_choice.EQUIPPED:
+                return mask_choice.EQUIPPED
+        return mask_choice.UNKNOWN
+
+    def _waitForHasteToEnd(self):
+        if not self.setdat.get("haste_compensation", False):
+            return
+        deadline = time.time() + HASTE_WAIT
+        while time.time() < deadline and not is_stopped():
+            if self.keyboard.currentSpeed() <= self.setdat["movespeed"] + 0.5:
+                return
+            time.sleep(0.5)
+
+    def playRoute(self, steps, movespeed=None):
+        """Replay a recorded route: ("down"|"up", key) and ("wait", seconds)."""
+        if movespeed and abs(movespeed - self.setdat["movespeed"]) > 0.1:
+            self.logger.webhook("", f"This route was recorded at {movespeed} movespeed and yours is {self.setdat['movespeed']}; it may miss", "orange")
+        held = []
+        try:
+            for action, value in steps:
+                if is_stopped():
+                    return
+                if action == "wait":
+                    self.keyboard.hold(value)
+                elif action == "down":
+                    held.append(value)
+                    self.keyboard.keyDown(value, False)
+                elif value in held:
+                    held.remove(value)
+                    self.keyboard.keyUp(value, False)
+        finally:
+            for key in held:
+                self.keyboard.keyUp(key, False)

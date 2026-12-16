@@ -1,0 +1,148 @@
+import pytest
+
+from modules.macro import masks as masks_module
+from modules.macro.masks import MaskMixin
+from modules.misc import mask_choice as mc
+from modules.submacros import routeRecorder as rec
+
+ON = {"mask_auto_equip": True, "mask_blue_fields": "diamond", "mask_red_fields": "demon", "mask_white_fields": "leave"}
+
+
+def _lines(*texts):
+    return [[[[100, 50 * i], [200, 50 * i], [200, 50 * i + 30], [100, 50 * i + 30]], (text, 0.9)] for i, text in enumerate(texts)]
+
+
+def test_the_field_color_decides_the_mask():
+    assert mc.wanted_mask(ON, "pine_tree") == "diamond"
+    assert mc.wanted_mask(ON, "rose") == "demon"
+    assert mc.wanted_mask(ON, "sunflower") is None  # set to leave as is
+    assert mc.wanted_mask(ON, "pine tree", 2) is None  # too short for a trip
+    assert mc.wanted_mask({**ON, "mask_auto_equip": False}, "pine tree") is None
+
+
+@pytest.mark.parametrize("texts, state", [
+    (("Diamond Mask", "Bubble Bombs (Needs Bubble Mask)", "Equip"), mc.EQUIP),
+    (("Diamond", "Mask", "Equip"), mc.EQUIP),
+    (("Diamond Mask", "Equipped"), mc.EQUIPPED),
+    (("Diamond Mask", "Purchase"), mc.NOT_OWNED),
+    (("Diamond Mask", "Cost: 5,000,000,000 Honey", "Equip"), mc.NOT_OWNED),
+    (("Diamond Mask", "Equip", "Buy"), mc.NOT_OWNED),
+    (("Diamond Mask", "Equip", "Equip"), mc.UNKNOWN),
+    (("Diamond Mask", "Equip this to gather more"), mc.UNKNOWN),
+    (("Demon Mask", "Equip"), mc.UNKNOWN),
+    (("Diamond Mask", "Demon Mask", "Equip"), mc.UNKNOWN),
+    (("Equip",), mc.UNKNOWN),
+    ((), mc.UNKNOWN),
+])
+def test_shop_screens(texts, state):
+    found, box = mc.read_shop(_lines(*texts), "diamond")
+    assert found == state
+    assert (box is not None) == (state == mc.EQUIP)
+
+
+class Player(MaskMixin):
+    """A macro whose shop shows the given screens, one per read."""
+
+    def __init__(self, *screens):
+        self.setdat = {**ON, "movespeed": 29}
+        self.screens, self.trips, self.messages, self.location = list(screens), 0, [], "spawn"
+        self.logger = self
+
+    def webhook(self, _title, message, *args):
+        self.messages.append(message)
+
+    def travelViaCannon(self, _name):
+        self.trips += 1
+        return True
+
+    def runPath(self, _name):
+        pass
+
+    def reset(self, convert=True):
+        self.location = "spawn"
+        return True
+
+    def _readMaskShop(self, _mask):
+        return self.screens.pop(0) if self.screens else (mc.UNKNOWN, None)
+
+
+@pytest.fixture
+def clicks(monkeypatch):
+    made = []
+
+    class Time:
+        time = staticmethod(lambda: 0.0)
+        sleep = staticmethod(lambda _seconds: None)
+
+    monkeypatch.setattr(masks_module, "time", Time)
+    monkeypatch.setattr(masks_module, "is_stopped", lambda: False)
+    monkeypatch.setattr(masks_module.os.path, "isfile", lambda _path: True)
+    monkeypatch.setattr(masks_module.mouse, "moveTo", lambda x, y: made.append((x, y)))
+    monkeypatch.setattr(masks_module.mouse, "click", lambda: None)
+    return made
+
+
+def test_the_wrong_mask_is_swapped_once(clicks):
+    player = Player((mc.EQUIP, (500, 600)), (mc.EQUIP, (500, 600)), (mc.UNKNOWN, None), (mc.EQUIPPED, None))
+    assert player.ensureMask("pine tree", 10)
+    assert clicks == [(500, 600)] and player.location == "spawn"
+    assert player.ensureMask("bamboo", 10)
+    assert player.trips == 1  # known now, no second trip
+
+
+def test_a_mask_already_on_is_not_clicked(clicks):
+    assert Player((mc.EQUIPPED, None)).ensureMask("pine tree", 10)
+    assert clicks == []
+
+
+def test_an_unowned_mask_is_never_clicked_and_not_retried(clicks):
+    player = Player((mc.NOT_OWNED, None))
+    assert not player.ensureMask("pine tree", 10)
+    assert not player.ensureMask("pine tree", 10)
+    assert clicks == [] and player.trips == 1
+
+
+def test_a_button_that_changes_between_reads_is_not_clicked(clicks):
+    player = Player((mc.EQUIP, (500, 600)), (mc.NOT_OWNED, None))
+    assert not player.ensureMask("pine tree", 10)
+    assert clicks == []
+
+
+def test_an_unreachable_shop_is_given_up(clicks):
+    player = Player()
+    assert not player.ensureMask("pine tree", 10)
+    assert player.trips == masks_module.ATTEMPTS
+    assert not player.ensureMask("pine tree", 10)
+    assert player.trips == masks_module.ATTEMPTS
+
+
+def test_no_route_means_no_trip(clicks, monkeypatch):
+    monkeypatch.setattr(masks_module.os.path, "isfile", lambda _path: False)
+    player = Player()
+    assert not player.ensureMask("pine tree", 10)
+    assert not player.ensureMask("pine tree", 10)
+    assert player.trips == 0 and len(player.messages) == 1
+
+
+def test_a_recording_replays_the_same_keys(monkeypatch):
+    recording = rec.Recording()
+    for key, down, now in (("x", True, 0.5), ("a", False, 0.6), ("w", True, 1.0), ("w", True, 1.1), ("space", True, 2.0), ("space", False, 2.1)):
+        recording.event(key, down, now)
+    steps = recording.finish()
+    assert steps == [("down", "w"), ("wait", 1.0), ("down", "space"), ("wait", 0.1), ("up", "space"), ("up", "w")]
+
+    sent = []
+
+    class Keyboard:
+        keyDown = staticmethod(lambda key, _pause: sent.append(("down", key)))
+        keyUp = staticmethod(lambda key, _pause: sent.append(("up", key)))
+        hold = staticmethod(lambda seconds: sent.append(("wait", seconds)))
+
+    monkeypatch.setattr(masks_module, "is_stopped", lambda: False)
+    player = Player()
+    player.keyboard = Keyboard
+    exec(rec.route_source(steps, 29.0), {}, {"self": player})
+    assert sent == steps
+    sent.clear()
+    player.playRoute([("down", "w"), ("wait", 1)], 25)
+    assert sent[-1] == ("up", "w") and "recorded at 25" in player.messages[-1]

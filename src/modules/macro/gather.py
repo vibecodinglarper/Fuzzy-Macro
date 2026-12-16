@@ -269,6 +269,10 @@ class GatherMixin:
         fieldSetting = {**self.fieldSettings[normalized_field], **settingsOverride}
         isSproutGather = not altMode and bool(fieldSetting.get("plant_sprout", False))
         skipTravel = bool(fieldSetting.get("skip_travel", False)) and self.location == normalized_field and not isHiveHubField
+        if not altMode and not skipTravel and not isHiveHubField:
+            self.ensureMask(normalized_field, fieldSetting.get("mins"))
+            if is_stopped():
+                return
         pattern = fieldSetting['shape']
         patternRunner = GatherPatternRunner(
             settingsManager.getProjectRoot(),

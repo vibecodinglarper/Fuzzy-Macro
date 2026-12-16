@@ -48,6 +48,7 @@ from modules.macro.hive import HiveMixin
 from modules.macro.rejoin import RejoinMixin
 from modules.macro.reports import ReportMixin
 from modules.macro.gather import GatherMixin
+from modules.macro.masks import MaskMixin
 from modules.macro.mobs import MobMixin
 from modules.macro.mondo import MondoMixin
 from modules.macro.vicious import ViciousMixin
@@ -88,6 +89,7 @@ class macro(
     RejoinMixin,
     ReportMixin,
     GatherMixin,
+    MaskMixin,
     MobMixin,
     MondoMixin,
     ViciousMixin,
