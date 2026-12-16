@@ -10,6 +10,9 @@ check.py
 # Tests
 tests/
 
+# In-game route testing
+lab/
+
 # Contributor docs
 AGENTS.md
 ARCHITECTURE.md
