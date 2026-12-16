@@ -5,6 +5,7 @@ import pytest
 
 from modules.macro import masks as masks_module
 from modules.macro.masks import MaskMixin
+from modules.macro.screen import ScreenMixin
 from modules.misc import mask_choice as mc
 from modules.submacros import routeRecorder as rec
 from modules.submacros import routeTools
@@ -81,6 +82,8 @@ class Player(MaskMixin):
     def _compactPromptText(self, text):
         return "".join(ch for ch in text.lower() if ch.isalnum())
 
+    _findNearWord = ScreenMixin._findNearWord
+
     def press(self, key):
         self.pressed.append(key)
         self.prompt = "eleave shop" if "open" in self.prompt else "eopen shop"
@@ -144,6 +147,13 @@ def test_a_mask_already_on_is_not_clicked(clicks):
 
 def test_the_shop_is_opened_and_left(clicks):
     player = Player((mc.EQUIPPED, None))
+    assert player.ensureMask("pine tree", 10) and player.pressed == ["e", "e"]
+
+
+def test_a_misread_prompt_still_opens_the_shop(clicks):
+    player = Player((mc.EQUIPPED, None))
+    reads = ["adsnoiiodd", "eopen snop"]
+    player.getTextBesideE = lambda: reads.pop(0) if reads else player.prompt
     assert player.ensureMask("pine tree", 10) and player.pressed == ["e", "e"]
 
 

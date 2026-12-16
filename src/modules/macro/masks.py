@@ -15,6 +15,7 @@ from modules.screen.screenshot import mssScreenshot
 ATTEMPTS = 2
 HASTE_WAIT = 30  # seconds to let haste from the last gather run out; routes are replayed by time
 CONFIRM_READS = 6
+PROMPT_READS = 4  # the prompt slides in, and bright walls behind it can turn "shop" into "snop"
 HIVE_STARTS = ("demon",)  # their shops are left of the hives, so these routes don't start at the cannon
 HIVE_SPACING = 9.2  # tiles between hive slots
 
@@ -132,16 +133,26 @@ class MaskMixin:
         self.keyboard.multiTileWalk(["s", "d"], 3)
 
     def _maskShopPrompt(self):
-        return self._compactPromptText(self.getTextBesideE())
+        """Which of the shop's two prompts shows, "openshop" or "leaveshop", or None."""
+        for read in range(PROMPT_READS):
+            if read:
+                time.sleep(0.4)
+            if is_stopped():
+                break
+            text = self._compactPromptText(self.getTextBesideE())
+            for prompt in ("openshop", "leaveshop"):
+                if self._findNearWord(text, prompt):
+                    return prompt
+        return None
 
     def _openMaskShop(self):
         """Press E at the shop, unless the recorded route already did."""
         time.sleep(1)
-        if not is_stopped() and "openshop" in self._maskShopPrompt():
+        if not is_stopped() and self._maskShopPrompt() == "openshop":
             self.keyboard.press("e")
 
     def _leaveMaskShop(self):
-        if not is_stopped() and "leaveshop" in self._maskShopPrompt():
+        if not is_stopped() and self._maskShopPrompt() == "leaveshop":
             self.keyboard.press("e")
             time.sleep(1)
 
