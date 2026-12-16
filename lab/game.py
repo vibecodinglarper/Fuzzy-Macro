@@ -116,8 +116,13 @@ class Attempts:
         start = time.time()
         self.macro.runPath(f"masks/{self.name}")
         took = time.time() - start
-        seen = self.macro.getTextBesideE()
-        return "shop" in seen or "equip" in seen, took, seen
+        for _ in range(5):  # the prompt slides in, and "shop" is sometimes read as "snop"
+            seen = self.macro.getTextBesideE()
+            there = any(word in seen for word in ("shop", "snop", "equip"))
+            if there or not self.session.run.value:
+                break
+            time.sleep(0.4)
+        return there, took, seen
 
     def run(self, number):
         started = time.time()

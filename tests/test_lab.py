@@ -229,6 +229,14 @@ def test_a_collect_is_reached_but_never_used(monkeypatch, tmp_path):
     assert row["outcome"] == "fail" and macro.calls.count("w") == 6 and "e" not in macro.calls
 
 
+def test_a_misread_shop_prompt_is_read_again(monkeypatch, tmp_path):
+    for reads, outcome in ((["adsnoiiodd", "eopen snop"], "pass"), ([""] * 9, "fail")):
+        monkeypatch.setattr(FakeMacro, "getTextBesideE", lambda self, reads=reads: reads.pop(0))
+        monkeypatch.setattr(game.Attempts, "ready", lambda *_: None)
+        session = SimpleNamespace(macro=FakeMacro(), run=SimpleNamespace(value=1), picture=lambda name: None, to_start=lambda _: True)
+        assert game.Attempts(session, tmp_path, "mask:diamond").run(1)["outcome"] == outcome
+
+
 def test_items_are_never_used(monkeypatch, tmp_path):
     monkeypatch.setattr(FakeMacro, "runPath", lambda self, name: self.useItemInInventory("jelly beans"))
     row, _ = attempt("collect:wealth_clock", monkeypatch, tmp_path, prompt="use the wealth clock")
