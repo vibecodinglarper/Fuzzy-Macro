@@ -15,6 +15,7 @@ AGENTS.md
 ARCHITECTURE.md
 CONTRIBUTING.md
 src/assets/fuzzy-display/README.md
+paths/masks/RECORDING.md
 
 # Read from main over the network, never from the install
 beesmas.txt

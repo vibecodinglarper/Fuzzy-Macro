@@ -1,17 +1,15 @@
+import json
+from pathlib import Path
+
 import pytest
 
 from modules.macro import masks as masks_module
 from modules.macro.masks import MaskMixin
 from modules.misc import mask_choice as mc
 from modules.submacros import routeRecorder as rec
+from modules.submacros import routeTools
 
 ON = {"mask_auto_equip": True, "mask_blue_fields": "diamond", "mask_red_fields": "demon", "mask_white_fields": "leave"}
-
-
-# What OCR read from the Diamond Mask's page in game on 2026-12-16 (its button said "Equipped"), slips included.
-REAL_PAGE = ("E", "Leave Shop", "Cralting Cost", "Diamond Mask", "x250", "5B Honey", "Proudly show your extreme wealth to",
-             "[Hat]", "xl.5 Blue Pollen", "+20% Bee Ability Rate", "#Passive: Bubble Bombs (Needs", "Bubble Mask)",
-             "#Passive: Diamond Drain")
 
 
 def _lines(*texts):
@@ -33,11 +31,6 @@ def test_the_field_color_decides_the_mask():
     (("Diamond Mask", "Purchase"), mc.NOT_OWNED),
     (("Diamond Mask", "Cost: 5,000,000,000 Honey", "Equip"), mc.NOT_OWNED),
     (("Diamond Mask", "Equip", "Buy"), mc.NOT_OWNED),
-    (REAL_PAGE + ("Equipped",), mc.EQUIPPED),
-    (REAL_PAGE + ("Equip",), mc.EQUIP),
-    (REAL_PAGE + ("Purchase",), mc.NOT_OWNED),
-    (REAL_PAGE + ("Craft",), mc.NOT_OWNED),
-    (REAL_PAGE, mc.UNKNOWN),
     (("Diamond Mask", "Equip", "Equip"), mc.UNKNOWN),
     (("Diamond Mask", "Equip this to gather more"), mc.UNKNOWN),
     (("Demon Mask", "Equip"), mc.UNKNOWN),
@@ -49,6 +42,23 @@ def test_shop_screens(texts, state):
     found, box = mc.read_shop(_lines(*texts), "diamond")
     assert found == state
     assert (box is not None) == (state == mc.EQUIP)
+
+
+# Text read from the real pages in game, OCR slips included, by `routeTools replay <mask> --save-page`.
+PAGES = sorted((Path(__file__).parent / "mask_pages").glob("*.json"))
+
+
+@pytest.mark.parametrize("path", PAGES, ids=lambda path: path.stem)
+def test_real_pages(path):
+    texts = json.loads(path.read_text(encoding="utf-8"))
+    page = [text for text in texts if text not in ("Equip", "Equipped")]
+    assert len(page) == len(texts) - 1, "the page must have been read with an Equip or Equipped button"
+    for button, state in (("Equipped", mc.EQUIPPED), ("Equip", mc.EQUIP), ("Purchase", mc.NOT_OWNED), ("Craft", mc.NOT_OWNED)):
+        assert mc.read_shop(_lines(*page, button), path.stem)[0] == state
+    assert mc.read_shop(_lines(*page), path.stem)[0] == mc.UNKNOWN
+    for other in mc.MASKS:
+        if other != path.stem:
+            assert mc.read_shop(_lines(*page, "Equip"), other)[0] == mc.UNKNOWN
 
 
 class Player(MaskMixin):
@@ -240,3 +250,27 @@ def test_a_new_take_never_overwrites_an_old_one(tmp_path):
     assert "'w'" in (tmp_path / "takes" / "diamond-1.py").read_text()
     assert "'a'" in (tmp_path / "takes" / "diamond-2.py").read_text()
     assert "'a'" in (tmp_path / "diamond.py").read_text()
+
+
+def test_only_one_route_tool_drives_roblox():
+    first = routeTools.take_lock(0)
+    port = first.getsockname()[1]
+    assert routeTools.take_lock(port) is None
+    first.close()
+    again = routeTools.take_lock(port)
+    assert again is not None
+    again.close()
+
+
+def test_route_tool_arguments():
+    args = routeTools.parse_args(["replay", "demon", "--take", "2"])
+    assert (args.action, args.mask, args.take) == ("replay", "demon", 2)
+    assert routeTools.parse_args(["cannon", "--hive", "1"]).mask is None
+    for bad in (["swap"], ["replay", "crown"], ["swap", "demon", "--take", "1"]):
+        with pytest.raises(SystemExit):
+            routeTools.parse_args(bad)
+
+
+def test_a_saved_page_leaves_out_other_players():
+    lines = [[[[0, 30]], ("424,052", 0.9)], [[[0, 900]], ("Equip", 0.9)], [[[0, 1043]], ("Someone has planted a Sprout", 0.9)]]
+    assert routeTools.page_texts(lines, 1080) == ["Equip"]
