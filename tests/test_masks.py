@@ -158,27 +158,45 @@ def test_a_recording_replays_the_same_keys(monkeypatch):
     assert sent[-1] == ("up", "w") and "recorded at 25" in player.messages[-1]
 
 
-@pytest.mark.parametrize("last, saved", [("f8", [("down", "e"), ("up", "e")]), ("f9", None)])
-def test_only_what_follows_the_start_key_is_saved(monkeypatch, last, saved):
+def _press(recorder, *names):
     from types import SimpleNamespace
 
-    from modules.misc import appManager
-    keyboard = pytest.importorskip("pynput").keyboard
+    result = None
+    for name in names:
+        key = SimpleNamespace(char=name)
+        result = recorder.press(key)
+        recorder.release(key)
+    return result
 
-    class Listener:
-        """Presses and releases each key in turn, then stops."""
 
-        def __init__(self, on_press, on_release):
-            for name in ("w", "f7", "a", "f7", "e", last):
-                key = SimpleNamespace(char=name)
-                on_press(key)
-                on_release(key)
+@pytest.fixture
+def recorder(monkeypatch):
+    monkeypatch.setattr(rec, "beep", lambda *tones: None)
+    takes = []
+    made = rec.Recorder(lambda steps: takes.append([value for action, value in steps if action == "down"]), lambda: True)
+    made.takes = takes
+    return made
 
-        __enter__ = lambda self: self
-        __exit__ = lambda self, *exc: None
-        is_alive = staticmethod(lambda: False)
 
-    monkeypatch.setattr(keyboard, "Listener", Listener)
-    monkeypatch.setattr(appManager, "isAppFocused", lambda *_: True)
-    steps = rec.record()
-    assert (steps and [step for step in steps if step[0] != "wait"]) == saved
+def test_every_take_between_two_f7_presses_is_kept(recorder):
+    _press(recorder, "w", "f7", "a", "f7", "s", "f7", "e", "d", "f7")
+    assert recorder.takes == [["a"], ["e", "d"]]  # not the keys before or between the takes
+
+
+def test_closing_saves_the_running_take(recorder):
+    assert _press(recorder, "f7", "e", "f9") is False
+    assert recorder.takes == [["e"]]
+
+
+def test_an_empty_take_is_reported_not_saved(recorder, capsys):
+    recorder.in_roblox = lambda: False
+    _press(recorder, "f7", "e", "f7")
+    assert recorder.takes == [] and "1 pressed outside Roblox" in capsys.readouterr().out
+
+
+def test_a_new_take_never_overwrites_an_old_one(tmp_path):
+    for key in ("w", "a"):
+        rec.save_take(tmp_path, "diamond", [("down", key), ("wait", 1.0), ("up", key)], 29.0)
+    assert "'w'" in (tmp_path / "takes" / "diamond-1.py").read_text()
+    assert "'a'" in (tmp_path / "takes" / "diamond-2.py").read_text()
+    assert "'a'" in (tmp_path / "diamond.py").read_text()
