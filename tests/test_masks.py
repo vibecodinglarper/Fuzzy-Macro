@@ -156,3 +156,29 @@ def test_a_recording_replays_the_same_keys(monkeypatch):
     sent.clear()
     player.playRoute([("down", "w"), ("wait", 1)], 25)
     assert sent[-1] == ("up", "w") and "recorded at 25" in player.messages[-1]
+
+
+@pytest.mark.parametrize("last, saved", [("f8", [("down", "e"), ("up", "e")]), ("f9", None)])
+def test_only_what_follows_the_start_key_is_saved(monkeypatch, last, saved):
+    from types import SimpleNamespace
+
+    from modules.misc import appManager
+    keyboard = pytest.importorskip("pynput").keyboard
+
+    class Listener:
+        """Presses and releases each key in turn, then stops."""
+
+        def __init__(self, on_press, on_release):
+            for name in ("w", "f7", "a", "f7", "e", last):
+                key = SimpleNamespace(char=name)
+                on_press(key)
+                on_release(key)
+
+        __enter__ = lambda self: self
+        __exit__ = lambda self, *exc: None
+        is_alive = staticmethod(lambda: False)
+
+    monkeypatch.setattr(keyboard, "Listener", Listener)
+    monkeypatch.setattr(appManager, "isAppFocused", lambda *_: True)
+    steps = rec.record()
+    assert (steps and [step for step in steps if step[0] != "wait"]) == saved
