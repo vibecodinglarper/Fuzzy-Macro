@@ -16,7 +16,11 @@ CUBE_STUDS = 3.4
 CENTERED = 0.6  # studs
 MAX_STEP = 4.0  # studs sideways at once; the pad is only about 12 wide
 ON_TOP = 0.53, 1.7  # the cube is at least this far down the screen, and within this many studs sideways
-JUMP_WALKS = (0.42, 0.46, 0.38, 0.50, 0.34, 0.42)  # seconds of walking in each jump; 0.42 worked from the pad
+JUMP_WALK = 0.42  # seconds of walking in the jump
+# Where the cube is on screen when that jump lands on it: 4 of 4 from 0.36-0.37, none from 0.40 (too far) or under 0.35.
+JUMP_HEIGHT, HEIGHT_SLACK = 0.365, 0.012
+STUDS_PER_HEIGHT = 60  # roughly, walking towards the cube or away from it
+LOOKS = 12  # per jump
 
 
 def find_cube(image):
@@ -62,35 +66,50 @@ def _walk(macro, key, studs):
     macro.keyboard.walk(key, studs / 28, False)
 
 
+def _next_step(seen):
+    """(key, studs) towards the spot to jump from, or None when there."""
+    if seen is None:
+        return "s", 4  # under the player or behind the camera, after a jump went past it
+    side, height = seen
+    if abs(side) > CENTERED:
+        return "d" if side > 0 else "a", min(abs(side), MAX_STEP)
+    off = height - JUMP_HEIGHT
+    if abs(off) > HEIGHT_SLACK:
+        return "w" if off > 0 else "s", min(max(abs(off) * STUDS_PER_HEIGHT, 0.7), MAX_STEP)
+    return None
+
+
+def _jump(macro):
+    macro.keyboard.keyDown("w", False)
+    macro.keyboard.keyDown("space", False)
+    try:
+        time.sleep(0.1)
+        macro.keyboard.keyUp("space", False)
+        time.sleep(JUMP_WALK - 0.1)
+    finally:
+        macro.keyboard.keyUp("space", False)
+        macro.keyboard.keyUp("w", False)
+    time.sleep(1.2)
+
+
 def climb(macro):
     """True once the player stands on the Gummy Bee."""
-    time.sleep(0.6)
-    for walk in JUMP_WALKS[:TRIES]:
-        if is_stopped():
-            return False
-        if on_top(macro):
-            return True
-        for _ in range(4):
-            seen = _look(macro)
-            print(f"Gummy Bee: {'not seen' if seen is None else f'{seen[0]:+.1f} studs sideways, height {seen[1]:.2f}'}")
-            if seen is None:
-                _walk(macro, "s", 5)  # it is behind the camera or under the player after jumping past it
-            elif abs(seen[0]) <= CENTERED:
-                break
-            else:
-                _walk(macro, "d" if seen[0] > 0 else "a", min(abs(seen[0]), MAX_STEP))
-            time.sleep(0.4)
+    time.sleep(0.8)
+    for _ in range(TRIES):
+        for _ in range(LOOKS):
             if is_stopped():
                 return False
-        print(f"Gummy Bee: jumping, {walk:.2f}s forward")
-        macro.keyboard.keyDown("w", False)
-        macro.keyboard.keyDown("space", False)
-        try:
-            time.sleep(0.1)
-            macro.keyboard.keyUp("space", False)
-            time.sleep(walk - 0.1)
-        finally:
-            macro.keyboard.keyUp("space", False)
-            macro.keyboard.keyUp("w", False)
-        time.sleep(1.2)
+            seen = _look(macro)
+            print(f"Gummy Bee: {'not seen' if seen is None else f'{seen[0]:+.1f} studs sideways, height {seen[1]:.3f}'}")
+            if seen is not None and seen[1] >= ON_TOP[0]:
+                if on_top(macro):
+                    return True
+                continue  # still falling
+            step = _next_step(seen)
+            if step is None:
+                print("Gummy Bee: jumping")
+                _jump(macro)
+                break
+            _walk(macro, *step)
+            time.sleep(0.4)
     return on_top(macro)

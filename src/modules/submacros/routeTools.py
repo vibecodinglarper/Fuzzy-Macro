@@ -21,6 +21,7 @@ import socket
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 LOCK_PORT = 47813  # held while a tool drives Roblox; the system frees it even after a crash
@@ -134,6 +135,23 @@ class Session:
             return image
         return None
 
+    @contextmanager
+    def film(self, name="route"):
+        done, start = threading.Event(), time.time()
+
+        def shoot():
+            while not done.is_set() and self.run.value:
+                self.picture(f"{name}-{time.time() - start:04.1f}s")
+                done.wait(0.4)
+
+        camera = threading.Thread(target=shoot, daemon=True)
+        camera.start()
+        try:
+            yield
+        finally:
+            done.set()
+            camera.join(3)
+
     def to_cannon(self):
         ready = self.macro.travelViaCannon("Route")
         if ready and self.run.value:
@@ -164,19 +182,9 @@ class Session:
             return 1
         if not self.to_cannon():
             return 1
-        done, start = threading.Event(), time.time()
-
-        def film():
-            while not done.is_set() and self.run.value:
-                self.picture(f"route-{time.time() - start:04.1f}s")
-                done.wait(0.4)
-
-        camera = threading.Thread(target=film, daemon=True)
-        camera.start()
         self.macro.missingRouteItem = None
-        self.macro.runPath(route)
-        done.set()
-        camera.join(3)
+        with self.film():
+            self.macro.runPath(route)
         if self.macro.missingRouteItem:
             print("MISSING from the inventory:", self.macro.missingRouteItem)
         print("Prompt at the end:", repr(self.macro.getTextBesideE()), flush=True)
@@ -209,6 +217,16 @@ class Session:
             print("Shop read:", result[0], flush=True)
             return result
 
+        run_path, trips = self.macro.runPath, []
+
+        def run_and_film(name, *args, **kwargs):
+            if not name.startswith("masks/"):
+                return run_path(name, *args, **kwargs)
+            trips.append(name)
+            with self.film(f"trip{len(trips)}"):
+                return run_path(name, *args, **kwargs)
+
+        self.macro.runPath = run_and_film
         self.macro._readMaskShop = read_and_show
         worn = self.macro.ensureMask("pine tree")
         print("SWAP:", "the mask is on" if worn else "the mask is NOT known to be on", flush=True)
