@@ -367,8 +367,7 @@ def _token_metrics():
 
 def _find_best_token(runtime, detections):
     metrics = _token_metrics()
-    current_x = runtime["current_x"]
-    current_y = runtime["current_y"]
+    current_x, current_y = agc.field_position.at(runtime, runtime.get("token_frame_time"))
     current_dist = math.hypot(current_x, current_y)
 
     candidates = []
@@ -733,8 +732,12 @@ def _recalibrate(runtime):
         agc.sprinkler_recovery.search_failed(runtime)
         return False
 
-    tx, ty, distance, _label, _confidence = result[:5]
-    spot_x, spot_y = agc.nearest_sprinkler_spot(runtime, tx, ty)
+    tx, ty = result[:2]
+    frame_time = runtime.get("sprinkler_frame_time")
+    spot_x, spot_y = agc.nearest_sprinkler_spot(runtime, tx, ty, frame_time)
+    walked_x, walked_y = agc.field_position.since(runtime, frame_time)  # the picture may be from just before the last step
+    tx, ty = tx - walked_x, ty - walked_y
+    distance = math.hypot(tx, ty)
     if distance >= SPRINKLER_ARRIVAL_THRESHOLD:
         _debug_log(f"returning to sprinkler: move=({tx:.2f},{ty:.2f}) distance={distance:.2f}")
         _execute_movement(tx, ty)
