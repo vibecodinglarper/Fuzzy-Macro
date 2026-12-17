@@ -25,12 +25,12 @@ def note_inside(runtime):
     runtime[KEY] = []
 
 
-def trusted(runtime, outside, now=None):
+def trusted(runtime, outside, now=None, at=None):
     """The nearest of the `outside` detections (tx, ty, distance, ...) that has kept its place, or None."""
     if not outside:
         return None
     now = time.time() if now is None else now
-    at_x, at_y = runtime.get("current_x", 0.0), runtime.get("current_y", 0.0)
+    at_x, at_y = at or (runtime.get("current_x", 0.0), runtime.get("current_y", 0.0))
     seen = [item for item in runtime.get(KEY) or [] if now - item[0] <= WINDOW]
     found = None
     for detection in sorted(outside, key=lambda item: item[2]):

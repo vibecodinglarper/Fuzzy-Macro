@@ -12,6 +12,7 @@ from pathlib import Path
 from modules.misc import replay_log
 from modules.misc import move_calibration
 from modules.misc import gather_pacing
+from modules.misc import field_position
 from modules.misc import sprinkler_recovery
 from modules.misc.modelManager import CoreMLModel, import_coreml
 
@@ -974,6 +975,7 @@ def find_sprinkler(
     target_label=None,
     soft_confidence_threshold=None,
     soft_radius=2.5,
+    frame_time=None,
 ):
     """Find the sprinkler. Bees and effects covering it lower the model's confidence, so
     with a soft threshold a weaker detection still counts when it sits within soft_radius
@@ -983,9 +985,11 @@ def find_sprinkler(
         return None
 
     if frame is None:
-        frame, _, _ = get_latest_frame(runtime, copy=False)
+        frame, _, frame_time = get_latest_frame(runtime, copy=False)
         if frame is None:
-            frame = grab_frame(runtime)
+            frame, frame_time = grab_frame(runtime), time.time()
+    runtime["sprinkler_frame_time"] = frame_time
+    at_x, at_y = field_position.at(runtime, frame_time)
     if runtime.get("sprinkler_model_kind") == "opencv_onnx":
         image = preprocess_onnx_image(frame, SPRINKLER_INPUT_WIDTH, SPRINKLER_INPUT_HEIGHT)
     else:
@@ -1044,17 +1048,16 @@ def find_sprinkler(
         if field_bounds is not None and field_center is not None:
             half_forward, half_right = field_bounds
             if (
-                abs(runtime.get("current_x", 0.0) + tx - field_center[0]) > half_right + FIELD_BOUND_MARGIN
-                or abs(runtime.get("current_y", 0.0) + ty - field_center[1]) > half_forward + FIELD_BOUND_MARGIN
+                abs(at_x + tx - field_center[0]) > half_right + FIELD_BOUND_MARGIN
+                or abs(at_y + ty - field_center[1]) > half_forward + FIELD_BOUND_MARGIN
             ):
                 if confidence >= confidence_threshold and (not target_label or label == target_label):
                     outside.append((tx, ty, distance, label, confidence, scaled_box))
                 continue
 
         if confidence < confidence_threshold:
-            spot_x, spot_y = nearest_sprinkler_spot(runtime, tx, ty)
-            seen_x = runtime.get("current_x", 0.0) + tx
-            seen_y = runtime.get("current_y", 0.0) + ty
+            seen_x, seen_y = at_x + tx, at_y + ty
+            spot_x, spot_y = nearest_sprinkler_spot(runtime, tx, ty, frame_time)
             if math.hypot(seen_x - spot_x, seen_y - spot_y) > soft_radius:
                 continue
 
@@ -1073,7 +1076,7 @@ def find_sprinkler(
     if best:
         sprinkler_recovery.note_inside(runtime)
     else:
-        best = sprinkler_recovery.trusted(runtime, outside)
+        best = sprinkler_recovery.trusted(runtime, outside, at=(at_x, at_y))
     overlay_detection = best or best_any
     if overlay_detection:
         tx, ty, distance, label, confidence, scaled_box = overlay_detection
@@ -1086,6 +1089,7 @@ def find_sprinkler(
             "box": scaled_box,
             "target_match": bool(best),
             "time": time.time(),
+            "frame_time": frame_time,
         }
         status = "target_match" if best else status
     else:
@@ -1107,12 +1111,12 @@ def sprinkler_spots(value):
     return spots or [(0.0, 0.0)]
 
 
-def nearest_sprinkler_spot(runtime, tx, ty):
+def nearest_sprinkler_spot(runtime, tx, ty, frame_time=None):
     """The placed sprinkler closest to where a sprinkler seen at (tx, ty) would be,
     judged from the tracked position. Anchoring to it keeps the position measured from
     where the pattern started, whichever sprinkler is on screen."""
-    seen_x = runtime.get("current_x", 0.0) + tx
-    seen_y = runtime.get("current_y", 0.0) + ty
+    at_x, at_y = field_position.at(runtime, frame_time)
+    seen_x, seen_y = at_x + tx, at_y + ty
     spots = runtime.get("sprinkler_spots") or [(0.0, 0.0)]
     return min(spots, key=lambda spot: math.hypot(seen_x - spot[0], seen_y - spot[1]))
 
@@ -1157,14 +1161,15 @@ def sprinkler_anchor_should_run(
         return False
     if runtime.get("sprinkler_session") is None:
         return False
-    if runtime.get("movement_active") and not force:
+    # A pattern that keeps its walks on record can place a sighting made on the move; the others have to stand still.
+    if runtime.get("movement_active") and not force and field_position.KEY not in runtime:
         return False
     if not force and time.time() - runtime.get("last_anchor_time", 0.0) < anchor_refresh_interval:
         return False
     return True
 
 
-def apply_sprinkler_anchor_result(runtime, result, *, max_passive_distance, debug_log_fn=None):
+def apply_sprinkler_anchor_result(runtime, result, *, max_passive_distance, debug_log_fn=None, frame_time=None):
     runtime["last_anchor_time"] = time.time()
     if not result:
         return False
@@ -1175,9 +1180,7 @@ def apply_sprinkler_anchor_result(runtime, result, *, max_passive_distance, debu
 
     old_x = runtime.get("current_x", 0.0)
     old_y = runtime.get("current_y", 0.0)
-    spot_x, spot_y = nearest_sprinkler_spot(runtime, tx, ty)
-    runtime["current_x"] = spot_x - tx
-    runtime["current_y"] = spot_y - ty
+    field_position.sprinkler_seen(runtime, nearest_sprinkler_spot(runtime, tx, ty, frame_time), (tx, ty), frame_time)
     runtime["last_anchor"] = {
         "x": runtime["current_x"],
         "y": runtime["current_y"],
@@ -1213,6 +1216,7 @@ def maybe_apply_sprinkler_anchor(
     confidence_threshold=None,
     max_distance=None,
     target_label=None,
+    frame_time=None,
 ):
     if not sprinkler_anchor_should_run(
         runtime,
@@ -1227,6 +1231,7 @@ def maybe_apply_sprinkler_anchor(
         result,
         max_passive_distance=max_passive_distance,
         debug_log_fn=debug_log_fn,
+        frame_time=frame_time,
     )
 
 
@@ -1266,6 +1271,7 @@ def refresh_sprinkler_anchor(
         result,
         max_passive_distance=max_passive_distance,
         debug_log_fn=debug_log_fn,
+        frame_time=runtime.get("sprinkler_frame_time"),
     )
 
 
@@ -1546,7 +1552,7 @@ def sprinkler_scanner_loop(
                 continue
 
             after_id = int(runtime.get("sprinkler_last_frame_id", 0))
-            frame, frame_id, _ = wait_for_latest_frame(
+            frame, frame_id, frame_time = wait_for_latest_frame(
                 runtime,
                 after_id=after_id,
                 timeout=max(interval, 0.02),
@@ -1557,11 +1563,11 @@ def sprinkler_scanner_loop(
                 continue
             runtime["sprinkler_last_frame_id"] = frame_id
 
-            result = find_sprinkler(runtime, frame=frame, **find_kwargs)
+            result = find_sprinkler(runtime, frame=frame, frame_time=frame_time, **find_kwargs)
             if apply_fn is not None:
                 apply_fn(runtime, result)
             else:
-                maybe_apply_sprinkler_anchor(runtime, result, **anchor_kwargs)
+                maybe_apply_sprinkler_anchor(runtime, result, frame_time=frame_time, **anchor_kwargs)
         except Exception as exc:
             if debug_log_fn:
                 debug_log_fn(f"sprinkler scanner error: {exc}", min_interval=1.0, key="sprinkler_scanner_error")
@@ -1801,6 +1807,7 @@ def next_scan_frame(runtime, scan_interval):
         frame_time = time.time()
     else:
         runtime["token_last_frame_id"] = frame_id
+    runtime["token_frame_time"] = frame_time
     gather_pacing.note_scan_frame(runtime, frame_time)
     replay_log.note_frame(runtime, frame)
     move_calibration.note_frame()
@@ -1894,6 +1901,7 @@ def detection_offset(runtime, box):
 def walk_tracked(runtime, keyboard, tx, ty, tcfbkey, afcfbkey, tclrkey, afclrkey):
     """Walk the (tx, ty) tile offset and add it to the tracked position. Returns whether any key was walked."""
     moved = False
+    track = field_position.walks(runtime)
     runtime["movement_active"] = True
     started = time.time()
     pos_before = [runtime.get("current_x", 0.0), runtime.get("current_y", 0.0)]
@@ -1902,15 +1910,20 @@ def walk_tracked(runtime, keyboard, tx, ty, tcfbkey, afcfbkey, tclrkey, afclrkey
     runtime[move_calibration.SCALE_KEY] = scale
     segments = movement_segments(tx * scale, ty * scale, tcfbkey, afcfbkey, tclrkey, afclrkey)
     try:
+        short = min(abs(tx), abs(ty))
         for segment_type, keys, distance in segments:
-            if segment_type == "diagonal":
-                tile_multi_walk(keyboard, keys, distance)
-            else:
-                tile_walk(keyboard, keys[0], distance)
+            part = (short, short) if segment_type == "diagonal" else (abs(tx) - short, abs(ty) - short)
+            track.start(math.copysign(part[0], tx), math.copysign(part[1], ty), time.time())
+            try:
+                if segment_type == "diagonal":
+                    tile_multi_walk(keyboard, keys, distance)
+                else:
+                    tile_walk(keyboard, keys[0], distance)
+            finally:
+                track.stop(time.time())
             moved = True
         if moved:
-            runtime["current_x"] += tx
-            runtime["current_y"] += ty
+            field_position.count(runtime, tx, ty)
             runtime["movement_count"] += 1
     finally:
         runtime["movement_active"] = False
