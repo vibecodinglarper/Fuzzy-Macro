@@ -113,7 +113,11 @@ def install(session):
     for module in (keyboard, mouse):
         gone = module.robloxWindowGone
         module.robloxWindowGone = lambda gone=gone: not focused() or gone()
-    guard = Guard(session, focused, idle_seconds, lambda: bring_to_front(apps), release_all)
+    def nothing_in_the_way():
+        # The macro closes Roblox to rejoin. Pausing then would stop the very thing that opens it again.
+        return focused() or not apps._robloxWindows()
+
+    guard = Guard(session, nothing_in_the_way, idle_seconds, lambda: bring_to_front(apps), release_all)
     session._guard = guard.watch
     open_app = apps.openApp
     session.apps = _Apps(apps, lambda name="Roblox": open_app(name) or bring_to_front(apps))

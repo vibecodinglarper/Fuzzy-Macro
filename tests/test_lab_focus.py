@@ -69,3 +69,18 @@ def test_a_disturbed_attempt_is_no_result(tmp_path):
 def test_a_long_interruption_spoils_a_gather():
     row = {"gathered": True, "stopped": False, "measured": {"value_per_min": 1}, "seconds": 240}
     assert gathering.usable(row) and gathering.usable({**row, "away": 5}) and not gathering.usable({**row, "away": 30})
+
+
+def test_closing_roblox_to_rejoin_is_no_interruption(monkeypatch):
+    front, windows = [True], [["roblox"]]
+    modules = SimpleNamespace(robloxWindowGone=lambda: False)
+    monkeypatch.setattr(focus.sys, "platform", "win32")
+    monkeypatch.setitem(sys.modules, "modules.controls", SimpleNamespace(keyboard=modules, mouse=SimpleNamespace(robloxWindowGone=lambda: False)))
+    monkeypatch.setattr(focus.ctypes, "windll", SimpleNamespace(user32=SimpleNamespace(GetForegroundWindow=lambda: 1 if front[0] else 2)), raising=False)
+    apps = SimpleNamespace(isAppFocused=lambda: front[0], openApp=lambda name: False, _robloxWindows=lambda: windows[0])
+    guard = focus.install(SimpleNamespace(apps=apps, run=SimpleNamespace(value=focus.RUNNING)))
+    assert guard.focused()
+    front[0] = False
+    assert not guard.focused()  # another window is over Roblox
+    windows[0] = []
+    assert guard.focused() and modules.robloxWindowGone()  # Roblox is closed: go on, but press nothing
