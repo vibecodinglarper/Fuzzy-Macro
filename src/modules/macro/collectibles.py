@@ -35,6 +35,9 @@ fieldBoosterCandidateFields = {
 FIREFLY_FIELDS = ("rose", "cactus", "pineapple", "spider", "strawberry", "bamboo")
 
 
+CRAB_WAIT = 60 * 60  # seconds
+
+
 class CollectiblesMixin:
     def fireflyField(self, field):
         """With Fireflies on and night detected, the first firefly field in the gather list to gather in
@@ -596,6 +599,14 @@ class CollectiblesMixin:
                     reached = self.isBesideE(objectiveData[0])
             if reached: break
             self.logger.webhook("", f"Failed to reach {displayName}", "orange", "screen")
+            # The Coconut Crab stays until it is beaten and kills whoever walks past, so another trip now ends the same way.
+            # By now the player is back at the hive and the message is gone, so there is nothing left to tell it by.
+            if objective == "coconut_dispenser":
+                self.logger.webhook("", "The Coconut Crab may be in the way; trying again in an hour", "orange")
+                self.collectCooldowns[objective] = CRAB_WAIT
+                self.saveTiming(objective)
+                updateHourlyTime()
+                return
             if objective == "buy_ant_pass":
                 self.logger.webhook("", "Maybe you have maxed out ant passes?", "orange")
             if i != 2: self.reset(convert=False)
