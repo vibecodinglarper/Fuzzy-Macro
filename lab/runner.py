@@ -65,12 +65,18 @@ def prepare(checkout, commit):
 
 
 def macro_running():
-    """The macro itself would fight the test for the keyboard."""
+    """The macro itself would fight the test for the keyboard. Its window may be open, as long as it is stopped: then its
+    only helper process is the one that shares its state, and playing adds another."""
     import psutil
 
     for process in psutil.process_iter(["name", "cmdline"]):
         if "python" in (process.info["name"] or "").lower() and any(Path(part).name == "main.py" for part in process.info["cmdline"] or ()):
-            return True
+            try:
+                helpers = [child for child in process.children() if any("spawn_main" in part for part in child.cmdline())]
+            except psutil.Error:
+                return True
+            if len(helpers) > 1:
+                return True
     return False
 
 

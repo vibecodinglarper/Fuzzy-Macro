@@ -164,6 +164,16 @@ def test_exit_codes_match_the_game_script():
     assert (jobs.PASS, jobs.FAIL, jobs.SETUP, jobs.STOPPED) == (game.PASS, game.FAIL, game.SETUP, game.STOPPED)
 
 
+@pytest.mark.parametrize("helpers, running", [(1, False), (2, True)])
+def test_a_stopped_macro_may_stay_open(helpers, running, monkeypatch):
+    import psutil
+
+    child = SimpleNamespace(cmdline=lambda: ["python", "-c", "from multiprocessing.spawn import spawn_main; spawn_main()"])
+    macro = SimpleNamespace(info={"name": "python.exe", "cmdline": ["python", "main.py"]}, children=lambda: [child] * helpers)
+    monkeypatch.setattr(psutil, "process_iter", lambda _: [macro])
+    assert runner.macro_running() is running
+
+
 # --- one attempt in the game
 
 class FakeMacro:
