@@ -1,0 +1,26 @@
+from unittest.mock import MagicMock
+
+import pytest
+
+from modules.macro import collectibles
+
+
+@pytest.mark.parametrize("objective, prompt, maxed", [
+    ("ant_pass_dispenser", "you already have 10 or moreant passes", True),
+    ("robo_pass_dispenser", "you already have 10 or more robo passes", True),
+    ("ant_pass_dispenser", "use free ant pass dispenser (1:20:00)", False),
+])
+def test_a_full_stock_of_passes_counts_as_arrived(objective, prompt, maxed, monkeypatch):
+    monkeypatch.setattr(collectibles, "is_stopped", lambda: False)
+    macro = MagicMock()
+    macro.setdat = {}
+    macro.collectCooldowns = {objective: 100}
+    macro.cdTextToSecs.return_value = 4800
+    macro.isBesideE.side_effect = lambda words, *_a, **_k: prompt if any(word in prompt for word in words) else False
+    collectibles.CollectiblesMixin.collect(macro, objective)
+    assert macro.runPath.call_count == 1  # no second trip
+    macro.keyboard.walk.assert_not_called()
+    macro.saveTiming.assert_called_once_with(objective)
+    said = " ".join(str(call.args[1]) for call in macro.logger.webhook.call_args_list)
+    assert ("already have the most" in said) is maxed
+    assert not any(call.args[:1] == ("e",) for call in macro.keyboard.press.call_args_list)

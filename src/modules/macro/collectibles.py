@@ -596,20 +596,21 @@ class CollectiblesMixin:
                     reached = self.isBesideE(objectiveData[0])
             if reached: break
             self.logger.webhook("", f"Failed to reach {displayName}", "orange", "screen")
-            if objective in ("ant_pass_dispenser", "buy_ant_pass"):
+            if objective == "buy_ant_pass":
                 self.logger.webhook("", "Maybe you have maxed out ant passes?", "orange")
             if i != 2: self.reset(convert=False)
         
         if not reached: 
             updateHourlyTime()
             return #player failed to reach objective
-        if objective == "robo_pass_dispenser":
+        if objective in ("ant_pass_dispenser", "robo_pass_dispenser"):
             reachedText = str(reached).lower()
+            kind = objective.split("_")[0]
             if (
-                ("already" in reachedText and "robo" in reachedText and "pass" in reachedText)
-                or ("10" in reachedText and "more" in reachedText and "robo" in reachedText)
+                ("already" in reachedText and "pass" in reachedText)
+                or ("10" in reachedText and "more" in reachedText and kind in reachedText)
             ):
-                self.logger.webhook("", "Maybe you have maxed out robo passes?", "orange", "screen")
+                self.logger.webhook("", f"You already have the most {kind} passes", "orange", "screen")
                 if not is_stopped():
                     self.saveTiming(objective)
                 updateHourlyTime()
