@@ -18,6 +18,8 @@ python -m lab add --all fasthome --runs 3 --priority 2                  every ro
 | Test | Passes when |
 | --- | --- |
 | `field:<field>` | the sprinkler goes down without "not in a field" |
+| `ramp:<field>`, `between:<from>/<to>` | a sprinkler can be placed after walking there from the ramp, or from another field |
+| `quest:<giver>` | the prompt to talk shows; E is never pressed |
 | `home:<field>`, `fasthome:<field>` | "Make Honey" shows after walking home, the usual or the shorter way |
 | `collect:<name>` | the dispenser's or booster's prompt shows |
 | `mask:<mask>` | the shop's prompt shows |

@@ -81,6 +81,12 @@ def test_costly_or_unknown_tests_are_refused(test):
     assert test not in jobs.all_tests(ROOT)
 
 
+@pytest.mark.parametrize("test", ["between:pine tree/rose", "quest:polar bear", "ramp:mushroom"])
+def test_the_other_kinds_of_route_can_be_tested(test):
+    assert jobs.check_test(test, ROOT) == test
+    assert test in jobs.all_tests(ROOT)
+
+
 def test_setup_problems_do_not_count_against_a_route(store):
     record(store, "field:rose", "a", ["pass", "setup", "fail", "stopped"])
     row = jobs.summary(store)["field:rose", "a"]

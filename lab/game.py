@@ -68,6 +68,39 @@ class Attempts:
         took = time.time() - start
         return self.in_field(), took, "sprinkler"
 
+    def ramp(self):
+        self.macro.setdat["walk_to_fields"] = True
+        try:
+            return self.field()
+        finally:
+            self.macro.setdat["walk_to_fields"] = False
+
+    def between(self):
+        start, _, target = self.name.partition("/")
+        self.to_start(start)
+        self.macro.goToField(start, "north")
+        self.ready(self.in_field(), f"never landed in {start}")
+        began = time.time()
+        self.macro.runPath(f"field_to_field/{self.name}")
+        took = time.time() - began
+        return self.in_field(), took, "sprinkler"
+
+    def quest(self):
+        from modules.macro.game_data import fieldTripFields
+
+        if self.name == "mother bear":  # walks from the hive, like the macro does
+            self.to_hive()
+        else:
+            self.to_start(fieldTripFields.get(self.name, ""))
+        start = time.time()
+        self.macro.runPath(f"quests/{self.name}")
+        took = time.time() - start
+        for _ in range(4):
+            time.sleep(0.6)
+            if self.macro.isBesideE(["talk", *self.name.split(" ")]):
+                return True, took, self.macro.getTextBesideE()
+        return False, took, self.macro.getTextBesideE()
+
     def _home(self, folder):
         landed, _, _ = self.field()
         self.ready(landed, f"never landed in {self.name}")

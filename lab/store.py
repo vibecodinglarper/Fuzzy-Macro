@@ -19,10 +19,10 @@ from collections import Counter
 from pathlib import Path
 
 PASS, FAIL, SETUP, STOPPED = "pass", "fail", "setup", "stopped"
-KINDS = ("field", "home", "fasthome", "collect", "mask", "reset")
+KINDS = ("field", "ramp", "between", "home", "fasthome", "collect", "quest", "mask", "reset")
 # Their routes use up items, or the prompt at the end costs tickets.
 NEVER = {"glue_dispenser", "buy_ant_pass", "honeystorm"}
-GROUPS = {"field": "cannon_to_field", "home": "field_to_hive", "fasthome": "field_to_hive_fast", "collect": "collect", "mask": "masks"}
+GROUPS = {"field": "cannon_to_field", "ramp": "ramp_to_field", "between": "field_to_field", "quest": "quests", "home": "field_to_hive", "fasthome": "field_to_hive_fast", "collect": "collect", "mask": "masks"}
 
 
 _added = itertools.count()  # keeps jobs added in the same second in order
@@ -102,9 +102,10 @@ def all_tests(root, kinds=KINDS):
         if kind == "reset":
             tests.append("reset")
             continue
-        for path in sorted((Path(root) / "paths" / GROUPS[kind]).glob("*.py")):
+        folder = Path(root) / "paths" / GROUPS[kind]
+        for path in sorted(folder.rglob("*.py") if kind == "between" else folder.glob("*.py")):  # between:pine tree/rose
             if path.stem not in NEVER and not uses_items(path):
-                tests.append(f"{kind}:{path.stem}")
+                tests.append(f"{kind}:{path.relative_to(folder).with_suffix('').as_posix()}")
     return tests
 
 
