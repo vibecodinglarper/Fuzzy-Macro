@@ -1941,6 +1941,7 @@ def walk_back_to_sprinkler(runtime, keyboard, keys):
     x, y = runtime.pop("left_at", None) or (0.0, 0.0)
     if not 0.5 < math.hypot(x, y) <= 25:
         return False
+    print(f"Walking {-x:.1f}, {-y:.1f} tiles back to the sprinkler")
     scale = move_calibration.walk_scale(getattr(keyboard, "ws", None))
     for segment_type, segment_keys, distance in movement_segments(-x * scale, -y * scale, *keys):
         if segment_type == "diagonal":
