@@ -97,7 +97,7 @@ class Blocks:
         guard = getattr(self.session, "lab_guard", None)
         losses, away = (guard.losses, guard.away) if guard else (0, 0)
         try:
-            macro.gather(block["field"], {**GATHER, **FIELD_QUIET, "mins": block["mins"]}, stopWhen=stop)
+            macro.gather(block["field"], {**GATHER, **block.get("gather", {}), **FIELD_QUIET, "mins": block["mins"]}, stopWhen=stop)
         except Exception:
             traceback.print_exc()
             row["error"] = traceback.format_exc(limit=-2)
