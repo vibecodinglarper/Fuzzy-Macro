@@ -21,6 +21,9 @@ PASS, FAIL, SETUP, STOPPED = "pass", "fail", "setup", "stopped"
 DISTURBED = "disturbed"  # another window came up in the middle, so the attempt says nothing and is played again
 
 
+NO_DATA = {"blender": (["open"], "d"), "sticker_printer": (["inspect", "stick", "print"], "w")}  # as in collectibles.py
+
+
 class SetupFailed(Exception):
     """The route under test never got its turn."""
 
@@ -129,7 +132,7 @@ class Attempts:
     def collect(self):
         from modules.macro.game_data import fieldTripFields, mergedCollectData
 
-        words, nudge = mergedCollectData[self.name][:2]
+        words, nudge = mergedCollectData.get(self.name) and mergedCollectData[self.name][:2] or NO_DATA[self.name]
         if self.name in ("honey_dispenser", "gingerbread"):
             self.to_hive()
         else:
