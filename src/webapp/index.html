@@ -17,6 +17,10 @@
       link.blocking = "render"; // no flash of the sidebar layout
       document.head.append(link);
     }
+    // The browser ignores a size given at launch if it was already running, so the window is sized from here.
+    // Only once, so a reload keeps the size the user dragged it to. A normal tab ignores this.
+    if (compactNav && !sessionStorage.getItem("windowSized")) window.resizeTo(980, 660);
+    sessionStorage.setItem("windowSized", "true");
   </script>
   <link rel="shortcut icon" type="image/x-icon" href="assets/general/icon.png" />
   <script type="text/javascript" src="./scripts/jquery.js"></script>

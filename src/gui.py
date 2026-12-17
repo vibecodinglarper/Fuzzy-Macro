@@ -1775,9 +1775,6 @@ def clearRecentLogs():
         # Fallback to re-initializing if clear fails
         _recent_logs = []
 
-# the compact layout fits its tabs and bottom bar in this
-COMPACT_WINDOW_SIZE = (980, 660)
-
 def launch():
 
     import socket
@@ -1796,8 +1793,7 @@ def launch():
     port_url = f"http://localhost:{port}"
     # The layout is chosen by the page address, so the window opens straight into it
     layout = settingsManager.loadAllSettings().get("gui_layout")
-    compact = layout not in ("side", "top")
-    start_url = f"{port_url}/" + ("" if compact else f"?nav={layout}")
+    start_url = f"{port_url}/" + (f"?nav={layout}" if layout in ("side", "top") else "")
 
     # Browsers let any site open a websocket to localhost, so refuse requests sent from another page's origin
     allowed_origins = {port_url, f"http://127.0.0.1:{port}"}
@@ -1823,7 +1819,7 @@ def launch():
     try:
         if not browser:
             raise EnvironmentError("no browser found")
-        eel.start('index.html', mode="custom", block=False, port=port, cmdline_args=appBrowser.command(browser, start_url, COMPACT_WINDOW_SIZE if compact else None))
+        eel.start('index.html', mode="custom", block=False, port=port, cmdline_args=appBrowser.command(browser, start_url))
     except EnvironmentError:
         print("No Chromium-based browser (Chrome, Ardia, Brave, Edge...) could be started. Opening in default browser...")
         openInDefaultBrowser()

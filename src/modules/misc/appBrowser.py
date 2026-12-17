@@ -61,10 +61,10 @@ def _windows_executable(exe):
     return None
 
 
-def command(browser, url, size=None):
-    """The command that opens url as a standalone app window in the browser find() returned. size is (width, height)."""
+def command(browser, url):
+    """The command that opens url as a standalone app window in the browser find() returned."""
     if os.path.basename(browser) != "Ardia":
-        return [browser, "--incognito", f"--app={url}"] + ([f"--window-size={size[0]},{size[1]}"] if size else [])
+        return [browser, "--incognito", f"--app={url}"]
     # Ardia refuses a second launch and ignores --app, so use its Little Ardia window. That needs the
     # ardia command to be allowed to control Ardia; without it, hand the link to Ardia like any other app would.
     ardia = which("ardia") or os.path.expanduser("~/.local/bin/ardia")
