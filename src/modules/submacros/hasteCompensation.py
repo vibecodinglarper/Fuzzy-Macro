@@ -1,5 +1,6 @@
 import base64
 import sys
+import time
 import cv2
 import numpy as np
 from PIL import Image
@@ -8,6 +9,157 @@ from modules import bitmap_matcher
 from modules.screen.robloxWindow import RobloxWindowBounds
 from modules.screen.screenshot import mssScreenshotPillowRGBA
 from modules.reports.buffs import NATRO_BUFF_CHARACTER_TEMPLATES
+
+# The last digit of a buff's stack count as Windows Roblox draws it, so 10 is its 0: white (#) inside a dark outline (.).
+# The edges are smoothed differently from one place on the screen to the next, so only these pixels are compared.
+STACK_DIGITS = {
+    2: (
+        "  ....     ",
+        " . ##  .   ",
+        " ###### .  ",
+        " #  . ##   ",
+        "..   . #   ",
+        "    . #    ",
+        "   . ##    ",
+        "   ### .   ",
+        "  ## ..    ",
+        ". # .      ",
+        " # ......  ",
+        " #######   ",
+        " #######   ",
+        ".........  ",
+    ),
+    3: (
+        " .....     ",
+        ". ### .    ",
+        " ##### .   ",
+        " #...##.   ",
+        ".....##.   ",
+        "    ## .   ",
+        "    ## .   ",
+        "   .. #    ",
+        "     .#    ",
+        " .. ..#    ",
+        "##...##.   ",
+        " ##### .   ",
+        ". ### .    ",
+        " .....     ",
+    ),
+    4: (
+        "    ....   ",
+        "   . ##.   ",
+        "  ..###.   ",
+        " ..####.   ",
+        " .## ##.   ",
+        ". # .##.   ",
+        " ##..##.   ",
+        "##...##.   ",
+        "##   ## .  ",
+        "########.  ",
+        ".....##..  ",
+        "    .##.   ",
+        "    .##.   ",
+        "    ....   ",
+    ),
+    5: (
+        "........   ",
+        "#######.   ",
+        "#######.   ",
+        "##......   ",
+        "##### .    ",
+        "###### .   ",
+        " #...##.   ",
+        "... ..#    ",
+        "     .#    ",
+        "    . #.   ",
+        ".... ##.   ",
+        "######..   ",
+        " ### ..    ",
+        ".....      ",
+    ),
+    6: (
+        "           ",
+        "  .  .     ",
+        " . ##.     ",
+        ". ##..     ",
+        ".##..      ",
+        " #....     ",
+        "##### ..   ",
+        "#######.   ",
+        "# ... #    ",
+        "#..  .#    ",
+        "##... #    ",
+        " ######.   ",
+        ". ### ..   ",
+        " .....     ",
+    ),
+    7: (
+        "........   ",
+        "#######    ",
+        "#######    ",
+        ".....##.   ",
+        "   . # .   ",
+        "   .##.    ",
+        "  . # .    ",
+        "  .##.     ",
+        "  .##.     ",
+        "  .# .     ",
+        "   #.      ",
+        " . #.      ",
+        " .##.      ",
+        " ....      ",
+    ),
+    8: (
+        "  ....     ",
+        "   ##      ",
+        " #####     ",
+        " # .. #    ",
+        " # .. #    ",
+        " #####     ",
+        " #####     ",
+        " # .. #    ",
+        "#    .     ",
+        "#    .#    ",
+        " # .. #    ",
+        " #####     ",
+        "   ##      ",
+        "  ....     ",
+    ),
+    9: (
+        "  ....     ",
+        ".  ##  .   ",
+        " ######    ",
+        "## .. #    ",
+        "# .  .     ",
+        "## .. #    ",
+        " ######    ",
+        ".  ####    ",
+        "  ... #    ",
+        "   . # .   ",
+        "  . #      ",
+        "   ##      ",
+        "     .     ",
+        "           ",
+    ),
+    10: (
+        "   ....    ",
+        " . ###     ",
+        "  #####    ",
+        " ## ..##   ",
+        " # . . #   ",
+        " #    .#   ",
+        " #    .##  ",
+        " #    .##  ",
+        " #    .#   ",
+        " # .   #   ",
+        " ## .. #   ",
+        "  #####    ",
+        " . ###     ",
+        "  .....    ",
+    ),
+}
+DIGIT_X, DIGIT_Y = 27, 26  # where a digit's box starts, from the icon's left edge and the top of the strip
+
 
 class HasteCompensationRevamped():
     def __init__(self, robloxWindow: RobloxWindowBounds, baseMoveSpeed):
@@ -45,9 +197,10 @@ class HasteCompensationRevamped():
         self.hasteFigure = None
         if sys.platform == "win32" and not self.robloxWindow.isRetina:
             self.hasteFigure = self._loadHasteFigure()
+            self.stackDigits = self._loadStackDigits()
 
-        self.prevHaste = 0
-        self.endTime = 0
+        self.steadyHaste = 0  # the last count read, and when
+        self.steadyTime = 0
 
     def _loadHasteFigure(self):
         icon = np.asarray(Image.open("./images/buffs/haste-icon-windows.png").convert("RGB"), dtype=np.int16)
@@ -88,7 +241,10 @@ class HasteCompensationRevamped():
         around = strip[tops + surroundY, columns + surroundX]
         outline = (np.abs(around - level).max(axis=3) > 18).mean(axis=2)
         # saved frames: haste scores at least 0.53 and 0.83; nothing else with the bar scores anywhere near
-        score = np.where((bodyFit >= 0.45) & (outline >= 0.8), bodyFit + outline, 0).max(axis=0)
+        # Icons rest in slots 38 pixels wide. Between slots a real one is only sliding and still fits well; the rest
+        # there are pieces of other icons, mostly Melody's note.
+        sliding = np.minimum(xs % 38, -xs % 38) > 2
+        score = np.where((bodyFit >= np.where(sliding, 0.85, 0.45)) & (outline >= 0.8), bodyFit + outline, 0).max(axis=0)
 
         icons = []
         for i in np.argsort(-score):
@@ -97,6 +253,28 @@ class HasteCompensationRevamped():
             if all(abs(int(xs[i]) - x) >= 20 for x in icons):
                 icons.append(int(xs[i]))
         return sorted(icons)
+
+    def _loadStackDigits(self):
+        digits = {}
+        for count, rows in STACK_DIGITS.items():
+            cells = np.array([list(row) for row in rows])
+            digits[count] = np.nonzero(cells == "#"), np.nonzero(cells == ".")
+        return digits
+
+    def readStackCount(self, screen, iconX):
+        """The stack count drawn on the buff icon starting at iconX, or 1 when it has none."""
+        strip = np.asarray(screen, dtype=np.int16)[:, :, :3]
+        white, dark = strip.min(axis=2) >= 165, strip.max(axis=2) <= 135
+        best, found = 1.7, 1  # saved frames: the right digit scores at least 1.8, an icon without a count 1.3 at most
+        for y in (DIGIT_Y - 1, DIGIT_Y, DIGIT_Y + 1):
+            for x in range(iconX + DIGIT_X - 2, iconX + DIGIT_X + 3):
+                if x < 0 or x + 11 > strip.shape[1]:
+                    continue
+                for count, ((bodyY, bodyX), (edgeY, edgeX)) in self.stackDigits.items():
+                    score = white[y + bodyY, x + bodyX].mean() + dark[y + edgeY, x + edgeX].mean()
+                    if score > best:
+                        best, found = score, count
+        return found
 
     def _loadNatroBuffBitmap(self, encoded):
         bitmap = bitmap_matcher.create_bitmap_from_base64(encoded)
@@ -160,7 +338,9 @@ class HasteCompensationRevamped():
             x+= 40*self.robloxWindow.multi
 
         #haste found, get count
-        if hasteIcons:
+        if hasteIcons and self.hasteFigure is not None:
+            haste = self.readStackCount(screen, hasteX)
+        elif hasteIcons:
             for i, img in enumerate(self.countBitmaps):
                 res = bitmap_matcher.find_bitmap_cython(screen, img, x=hasteX, w=38*self.robloxWindow.multi, variance=0)
                 if res:
@@ -168,8 +348,15 @@ class HasteCompensationRevamped():
                     break
             else:
                 haste = 1
-            
-        
+
+        # an icon that moves or pops in can't be read for a moment, so a lower count has to last
+        if self.hasteFigure is not None:
+            now = time.monotonic()
+            if haste < self.steadyHaste and now - self.steadyTime < 0.3:
+                haste = self.steadyHaste
+            else:
+                self.steadyHaste, self.steadyTime = haste, now
+
         #search for bear morphs
         bearmorphSpeed = 0
         # on Windows these one-row bitmaps also match scenery; the buff is only ever on the icons' bottom row
