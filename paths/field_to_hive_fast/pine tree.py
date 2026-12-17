@@ -58,7 +58,8 @@ self.keyboard.tileWalk("s", 3.5)
 self.keyboard.tileWalk("d", 25)
 self.keyboard.multiTileWalk(["w", "d"], 5)
 self.keyboard.tileWalk("s", 4)
-self.keyboard.tileWalk("a", 9.2 * hiveSlot - 4)
+# Stop before the hive: the search for it only goes left, so it never finds one already passed.
+self.keyboard.tileWalk("a", 9.2 * hiveSlot - 9)
 
 # Zoom out x4
 for _ in range(4):
