@@ -57,7 +57,7 @@ collectData = {
     "lid_art": [["gander", "onett", "art"], "s", 8*60*60], #8hr
     "candles": [["admire", "candle", "honey"], "w", 4*60*60], #4hr
     "gummy_beacon": [["gummy", "beacon", "siege", "satellite", "satelite", "vibes", "progress"], None, 8*60*60], #8hr
-    "memory_match": [["spend", "play"], "a", 2*60*60], #2hr
+    "memory_match": [["spend", "play"], "w", 2*60*60], #2hr
     "mega_memory_match": [["spend", "play"], "w", 4*60*60], #4hr
     "extreme_memory_match": [["spend", "play"], "w", 8*60*60], #8hr
     "winter_memory_match": [["spend", "play"], "a", 4*60*60], #4hr
