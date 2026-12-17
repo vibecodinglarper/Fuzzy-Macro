@@ -1706,6 +1706,7 @@ def parse_size_and_width(size, sizeword, width):
 
 def shutdown_runtime(runtime, debug_log_fn):
     stop_all_scanner_threads(runtime)
+    runtime["left_at"] = (runtime.get("current_x", 0.0), runtime.get("current_y", 0.0))
     # The next gather starts back at the field's start spot, so its tracked position starts at zero.
     runtime["current_x"] = runtime["current_y"] = 0.0
     # Drop per-gather tracking so the next gather cannot act on a target, scan time or mode from this one.
@@ -1933,6 +1934,20 @@ def walk_tracked(runtime, keyboard, tx, ty, tcfbkey, afcfbkey, tclrkey, afclrkey
             move_calibration.note_move(runtime, target, (tx, ty), (tx * scale, ty * scale), ended)
         replay_log.log_move(runtime, tx, ty, segments, started, ended, pos_before, moved)
     return moved
+
+
+def walk_back_to_sprinkler(runtime, keyboard, keys):
+    """Once a gather is over: walk from where it ended to its sprinkler, where the walks home start. Returns whether it walked."""
+    x, y = runtime.pop("left_at", None) or (0.0, 0.0)
+    if not 0.5 < math.hypot(x, y) <= 25:
+        return False
+    scale = move_calibration.walk_scale(getattr(keyboard, "ws", None))
+    for segment_type, segment_keys, distance in movement_segments(-x * scale, -y * scale, *keys):
+        if segment_type == "diagonal":
+            tile_multi_walk(keyboard, segment_keys, distance)
+        else:
+            tile_walk(keyboard, segment_keys[0], distance)
+    return True
 
 
 def move_if_far_enough(tx, ty, min_distance, move_fn):
