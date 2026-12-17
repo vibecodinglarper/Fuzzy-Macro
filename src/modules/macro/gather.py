@@ -1084,6 +1084,14 @@ class GatherMixin:
         def walkToHive(convertAtHive=True):
             if is_stopped():
                 return False
+            #the walks home start at the sprinkler, but an AI gather can end anywhere in the field
+            runtime = getattr(self, f"_{pattern}_state", None) if pattern in aiPatternLabels else None
+            if runtime:
+                from modules.misc import ai_gather_common
+                ai_gather_common.walk_back_to_sprinkler(
+                    runtime, self.keyboard, [gatherNameSpace[key] for key in ("tcfbkey", "afcfbkey", "tclrkey", "afclrkey")])
+                if is_stopped():
+                    return False
             #walk to hive
             #face correct direction (towards hive)
             if fieldSetting["turn"] == "left":

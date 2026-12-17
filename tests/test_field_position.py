@@ -104,3 +104,20 @@ def test_since_is_what_was_walked_after_the_picture():
     _walk(runtime, 2.0, 0.0, now - 1.0, 0.5)
     assert fp.since(runtime, now - 1.0) == pytest.approx((2.0, 0.0))
     assert math.hypot(*fp.since(runtime, now)) == pytest.approx(0.0)
+
+
+def test_the_walk_home_starts_at_the_sprinkler(monkeypatch):
+    walked = []
+    monkeypatch.setattr(agc, "tile_walk", lambda keyboard, key, tiles: walked.append(([key], round(tiles, 2))))
+    monkeypatch.setattr(agc, "tile_multi_walk", lambda keyboard, keys, tiles: walked.append((list(keys), round(tiles, 2))))
+    monkeypatch.setattr(agc.move_calibration, "walk_scale", lambda speed: 1.0)
+    keys = ("w", "s", "a", "d")
+    runtime = {"current_x": 5.0, "current_y": 0.0}
+    agc.shutdown_runtime(runtime, lambda *_: None)
+    assert (runtime["current_x"], runtime["current_y"]) == (0.0, 0.0)
+    there = agc.movement_segments(5.0, 0.0, *keys)[0][1]
+    assert agc.walk_back_to_sprinkler(runtime, None, keys)
+    assert walked == [(agc.movement_segments(-5.0, 0.0, *keys)[0][1], 5.0)] and walked[0][0] != there
+    assert not agc.walk_back_to_sprinkler(runtime, None, keys)  # once per gather
+    runtime["left_at"] = (200.0, 0.0)  # nonsense stays unwalked
+    assert not agc.walk_back_to_sprinkler(runtime, None, keys)
