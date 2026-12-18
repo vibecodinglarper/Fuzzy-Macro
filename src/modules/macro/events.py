@@ -99,6 +99,9 @@ PINE_TAP_INTERVAL = 14.98 * 60
 # a one-word file on main ("true" or "false") that says whether Beesmas is running. It is read from
 # GitHub each time the macro starts, so turning Beesmas on or off needs no macro update.
 BEESMAS_URL = "https://raw.githubusercontent.com/Fuzzy-Team/Fuzzy-Macro/refs/heads/main/beesmas.txt"
+# Collect tasks that only exist in the game while Beesmas is on. Out of season every trip to them fails.
+BEESMAS_COLLECTS = frozenset({"stockings", "wreath", "feast", "gingerbread", "samovar", "snow_machine",
+                              "lid_art", "candles", "winter_memory_match"})
 
 
 class EventDetectionMixin:
@@ -115,6 +118,15 @@ class EventDetectionMixin:
             self.beesmas = response.text.strip().lower() == "true"
         except Exception as error:
             print(f"Could not check whether Beesmas is on ({error}); assuming it is off")
+
+    def beesmasSkips(self, item):
+        """True for a Beesmas-only collect task while Beesmas is off ("Force Beesmas" turns it back on)."""
+        if item not in BEESMAS_COLLECTS or getattr(self, "beesmas", False):
+            return False
+        if item not in getattr(self, "_beesmasSkipNoted", set()):
+            self._beesmasSkipNoted = getattr(self, "_beesmasSkipNoted", set()) | {item}
+            print(f"Skipping {item.replace('_', ' ')}: Beesmas is off (turn on Force Beesmas if it is running)")
+        return True
 
     #thread to detect night
     #night detection is done by converting the screenshot to hsv and checking the average brightness
