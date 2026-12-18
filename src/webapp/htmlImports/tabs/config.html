@@ -1586,8 +1586,8 @@
           <span class="profile-card-title">Import Profile</span>
         </div>
         <p style="color: #b9bbbe; margin-bottom: 1rem; font-size: 0.9rem">
-          Import a profile from a JSON file. Choose a new name for the imported
-          profile.
+          Import a profile from a JSON file, or from Natro Macro's settings file
+          (settings/nm_config.ini in your Natro folder). Choose a new name for the imported profile.
         </p>
         <div style="
                 display: flex;
@@ -1595,7 +1595,7 @@
                 align-items: center;
                 flex-wrap: wrap;
               ">
-          <input type="file" id="import-profile-file" accept=".json" style="display: none" />
+          <input type="file" id="import-profile-file" accept=".json,.ini" style="display: none" />
           <button class="profile-btn profile-btn-secondary"
             onclick="document.getElementById('import-profile-file').click()">
             Choose File

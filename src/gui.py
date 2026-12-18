@@ -1684,6 +1684,7 @@ eel.expose(settingsManager.deleteProfile)
 eel.expose(settingsManager.duplicateProfile)
 eel.expose(settingsManager.exportProfile)
 eel.expose(settingsManager.importProfileContent)
+eel.expose(settingsManager.importNatroConfig)
 
 def updateGUI():
     # Load settings, ensure Brown Bear keys exist, then load into frontend

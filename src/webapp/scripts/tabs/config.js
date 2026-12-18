@@ -999,10 +999,9 @@ async function confirmImportProfile() {
     const fileContent = await file.text();
 
     // Import the profile
-    const [success, message] = await eel.importProfileContent(
-      fileContent,
-      profileName
-    )();
+    // A Natro Macro settings file (nm_config.ini) is converted on the way in
+    const importer = file.name.toLowerCase().endsWith(".ini") ? eel.importNatroConfig : eel.importProfileContent;
+    const [success, message] = await importer(fileContent, profileName)();
 
     if (success) {
       showProfileStatus("import-profile-status", message, "success");
