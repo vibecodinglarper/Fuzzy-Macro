@@ -1137,21 +1137,24 @@ class CollectiblesMixin:
 
         #click yes (regular stickers have 2 confirms; cub/hive skins can have 4)
         yesPopup = False
-        for _ in range(4):
+        skinsAllowed = self.setdat.get("hive_skin", False) or self.setdat.get("cub_skin", False)
+        for confirm in range(4):
             if is_stopped():
+                return False
+            # A third confirm only comes up for a hive or cub skin. Say No to it before it is
+            # spent, rather than noticing after every Yes has been clicked.
+            if confirm == 2 and not skinsAllowed:
+                if not self.clickYes(detectOnly=True):
+                    break
+                self.clickNo()
+                self.logger.webhook("", "A hive/cub sticker was selected; said No to it and left the Sticker Stack", "red", "screen", ping_category="ping_critical_errors")
+                self.keyboard.press("e")
                 return False
             if not self.clickYes(detect=True, clickOnce=True):
                 break
             yesPopup = True
             # Second confirm can take a beat to replace the first; wait before re-scanning
             time.sleep(0.7)
-        else: #4 yes/no popups, either cub/hive skin
-            if not self.setdat["hive_skin"] and not self.setdat["cub_skin"]: #do not use cub and hive stickers
-                if is_stopped():
-                    return False
-                self.logger.webhook("", "A hive/cub sticker has been wrongly selected, aborting", "red", "screen", ping_category="ping_critical_errors")
-                self.keyboard.press("e")
-                return False
         
         if "ticket" in self.setdat["sticker_stack_item"] and not yesPopup: #if no popup appears, ran out of tickets
             if is_stopped():
