@@ -90,9 +90,8 @@ def hive_searcher(occupied_after=None):
     h.keyboard = Keys()
     h.logger = Log()
     h._hiveAcquisitionControlStatus = lambda: "running"
-    h.anyHivePromptVisible = lambda walking=False: False
-    h.claimHivePromptVisible = lambda walking=False: False
-    h.occupiedHivePromptVisible = lambda walking=False: occupied_after is not None and h.keyboard.downs >= occupied_after
+    h.anyHivePromptVisible = lambda walking=False, **_: False
+    h.hivePromptKind = lambda walking=False: "occupied" if occupied_after is not None and h.keyboard.downs >= occupied_after else None
     return h
 
 

@@ -11,6 +11,7 @@ chosen candidate or None.
 from __future__ import annotations
 
 import ast
+import heapq
 import math
 from pathlib import Path
 
@@ -90,6 +91,7 @@ class FuzzyPicker:
         namespace = {
             "agc": agc,
             "token_picker": token_picker,
+            "heapq": heapq,
             "math": math,
             "width": 1,
             "size": 1.0,

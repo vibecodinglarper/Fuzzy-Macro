@@ -506,8 +506,24 @@ body {
   font-size: 0.92rem !important;
 }
 
-#task-list > div > div:last-child {
+/* the divider: the rows have a border instead */
+#task-list > div > div:nth-child(3) {
   display: none;
+}
+
+/* reorder and disable buttons, at the end of the row */
+#task-list .home-task-controls {
+  position: static;
+  margin-left: auto;
+}
+
+#task-list .home-task[data-task-id] > div:nth-child(-n + 2) {
+  padding-right: 0;
+}
+
+#task-list .home-task-controls > * {
+  width: 1.4rem;
+  height: 1.4rem;
 }
 
 /* ---------- Tick boxes ---------- */

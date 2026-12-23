@@ -22,3 +22,15 @@ def _isolated_move_calibration(tmp_path, monkeypatch):
     move_calibration.reset_state()
     yield
     move_calibration.reset_state()
+
+
+@pytest.fixture(autouse=True)
+def statisticsFile(tmp_path, monkeypatch):
+    """Keep recorded statistics out of the real user data."""
+    from modules.reports import statistics
+    path = tmp_path / "statistics" / statistics.FILENAME
+    monkeypatch.setattr(statistics, "_path", lambda: str(path))
+    monkeypatch.setattr(statistics, "_pending", {})
+    monkeypatch.setattr(statistics, "_counted", type(statistics._counted)(maxlen=64))
+    monkeypatch.setattr(statistics, "_lastFlush", 0.0)
+    return path

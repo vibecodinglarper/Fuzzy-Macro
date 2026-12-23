@@ -20,7 +20,9 @@ def test_a_full_stock_of_passes_counts_as_arrived(objective, prompt, maxed, monk
     collectibles.CollectiblesMixin.collect(macro, objective)
     assert macro.runPath.call_count == 1  # no second trip
     macro.keyboard.walk.assert_not_called()
-    macro.saveTiming.assert_called_once_with(objective)
+    # a cooldown read off the prompt is saved as the time left
+    expected = {} if maxed else {"remaining": 4800}
+    macro.saveTiming.assert_called_once_with(objective, **expected)
     said = " ".join(str(call.args[1]) for call in macro.logger.webhook.call_args_list)
     assert ("already have the most" in said) is maxed
     assert not any(call.args[:1] == ("e",) for call in macro.keyboard.press.call_args_list)
