@@ -710,3 +710,38 @@ def test_death_watch_ends_with_the_gather():
     env["deathWatchThread"]()
     assert host.died is False
     host.blueTextImageSearch.assert_not_called()
+
+
+SECOND_TRY = [("w", 25), ("a", 5), ("w", 25), ("a", 5), ("w", 60), ("s", 4.5)]
+
+
+@pytest.mark.parametrize("found_on, moves, record", (
+    (1, ["a"], [True]),
+    (2, ["a", "d"], [True]),
+    (3, ["a", "d", *SECOND_TRY, "a"], [False]),
+    (4, ["a", "d", *SECOND_TRY, "a", ("s", 5), "a"], [False]),
+    (None, ["a", "d", *SECOND_TRY, "a", ("s", 5), "a"], [False]),
+))
+def test_a_missed_hive_gets_a_second_try(found_on, moves, record):
+    from unittest.mock import Mock
+
+    seen, records = [], []
+
+    def sweep(key):
+        seen.append(key)
+        return sum(isinstance(move, str) for move in seen) == found_on
+
+    keyboard = FakeKeyboard()
+    keyboard.tileWalk = lambda key, tiles: seen.append((key, tiles))
+    owner = _FakeOwner(keyboard, [])
+    owner.runPath = lambda path: True
+    owner.recordHiveWalk = lambda field, found: records.append(found)
+    owner.isBesideEImage = lambda name: found_on is not None
+    owner.reset = Mock()
+    walk = _extract_walk_to_hive(dict(
+        self=owner, os=os, field="blue flower", pattern="e_lol", aiPatternLabels=set(), is_stopped=lambda: False,
+        fieldSetting={"turn": "none"}, sweepForHive=sweep, time=types.SimpleNamespace(sleep=lambda seconds: None)))
+    assert walk(convertAtHive=False) is (found_on is not None)
+    assert seen == moves
+    assert records == record
+    assert owner.reset.called is (found_on is None)

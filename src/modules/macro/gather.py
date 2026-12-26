@@ -1164,14 +1164,25 @@ class GatherMixin:
                 return False
             #find hive and convert
             # Left along the hives first. A miss sweeps back to the right before giving up, because a reset empties the bag.
-            foundHive = False
-            for sweepKey in ("a", "d"):
+            # A walk that fell short feels its way forward to the hives, stepping left past what blocks it. That can end beside
+            # the last hive, too deep to pass it, so the last sweep starts a little further back.
+            secondTry = (("w", 25), ("a", 5), ("w", 25), ("a", 5), ("w", 60), ("s", 4.5))
+            foundHive = missed = False
+            for sweepKey, stepsBefore in (("a", ()), ("d", ()), ("a", secondTry), ("a", (("s", 5),))):
+                if stepsBefore is secondTry:
+                    missed = True
+                    self.recordHiveWalk(field, False) # also when the second try finds it: the route itself fell short
+                    self.logger.webhook("", "Can't find hive, trying again from further ahead", "orange")
+                for key, tiles in stepsBefore:
+                    if is_stopped():
+                        return False
+                    self.keyboard.tileWalk(key, tiles)
                 foundHive = sweepForHive(sweepKey)
                 if foundHive is None:
                     return False
                 if foundHive or is_stopped():
                     break
-            if not is_stopped():
+            if not (is_stopped() or missed):
                 self.recordHiveWalk(field, foundHive)
             #in case we overrun
             time.sleep(0.4)
