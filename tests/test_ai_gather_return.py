@@ -266,11 +266,12 @@ def test_return_to_sprinkler_releases_keys_on_interrupt():
 
 def _make_walk_to_hive_harness(
     pattern, owner_attr=None, ns_state=None, turn="left", turn_times=2, stop_on_return=False,
-    monkeypatch=None, keys="swda",
+    monkeypatch=None, keys="swda", field="pine tree", settings=None,
 ):
     call_order = []
     kb = FakeKeyboard()
     owner = _FakeOwner(kb, call_order)
+    owner.setdat = {**owner.setdat, **(settings or {})}
     if owner_attr is not None:
         setattr(owner, f"_{pattern}_state", owner_attr)
 
@@ -306,7 +307,7 @@ def _make_walk_to_hive_harness(
         },
         "gatherNameSpace": gather_ns,
         "fieldSetting": {"turn": turn, "turn_times": turn_times},
-        "field": "pine tree",
+        "field": field,
         "is_stopped": lambda: stopped["flag"],
         "os": os,
         "time": types.SimpleNamespace(time=lambda: 0.0, sleep=lambda _s: None),
@@ -349,6 +350,17 @@ def test_walk_to_hive_after_anchor_and_tracked_move(keys, spot, turn, times, sho
     assert calls == [("press", key) for key in camera] + [
         ("faceDirection", "pine tree", "south"), ("runPath", "field_to_hive/pine tree"),
     ]
+
+
+@pytest.mark.parametrize("field, walks, route", [
+    ("bamboo", True, "field_to_hive/walk/bamboo"),
+    ("bamboo", False, "field_to_hive/bamboo"),
+    ("mushroom", True, "field_to_hive/mushroom"),  # its usual walk home works at any speed
+])
+def test_a_walking_account_goes_home_the_way_it_came(field, walks, route):
+    walk, calls, _kb = _make_walk_to_hive_harness("e_lol", turn="none", field=field, settings={"walk_to_fields": walks})
+    walk()
+    assert calls[-1] == ("runPath", route)
 
 
 @pytest.mark.parametrize("loaded", [False, True])

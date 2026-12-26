@@ -18,5 +18,6 @@ One line per lesson. Read this before changing a route, add to it after.
 - Panda Bear: a fixed sidestep past the leaderboard fails, 3 tiles caught its frame and 4.5 fell off the ledge. `self.walkMoves(key, tiles)` tells whether a step really moved the character (blocked reads about 0.3, moving about 28). Use it for any tight gap.
 - Resetting empties the bag. Never reset with pollen in it; walk home and convert, or walk from the hive to the Honey Wreath.
 - Honey Wreath: walk right into the wall, then step back 4 tiles.
-- `field_to_hive/dandelion.py` and `blue flower.py` held keys for fixed seconds, which fell short at 24 movespeed and lost the bag. Their sleeps are now scaled by `28/ws`; not tested in game yet. Bamboo uses the Blue Flower one.
+- Blue Flower and Bamboo: the usual walk home ended wedged in a wooden corner beside the hives at 24 movespeed, also with its sleeps scaled by speed. The walk from the ramp in reverse (`field_to_hive/walk`) found the hive both times and takes 23 to 27 seconds instead of 58 to 75. Push 20 tiles into the wall behind the hives before stepping back 4.5: 10 stopped short of it.
+- `field_to_hive/dandelion.py` held keys for fixed seconds, which fell short at 24 movespeed. Its sleeps are now scaled by `28/ws`; not tested in game yet.
 - A walk home that misses the hive now sweeps right after sweeping left, before it resets. Look in `src/data/user/missed_hive` for a picture of each field's latest miss.

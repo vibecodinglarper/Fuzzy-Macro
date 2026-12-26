@@ -8,7 +8,7 @@ pytest.importorskip("pyautogui")
 
 from PIL import Image
 
-from modules.macro import navigation
+from modules.macro import navigation, reports
 from modules.macro.navigation import NavigationMixin
 from modules.macro.quests import QuestMixin
 from modules.macro.route_memory import RouteMemory
@@ -43,3 +43,14 @@ def test_a_missed_hive_is_remembered_with_a_picture(monkeypatch, tmp_path):
     trips = RouteMemory(str(tmp_path / "route_memory.json")).load()
     assert trips["field_to_hive/clover"][0]["reached"] is True
     assert trips["field_to_hive/dandelion"][0]["reached"] is False
+
+
+@pytest.mark.parametrize("text, honey", [
+    ("156,567", 156567),
+    ("156.567", 156567),
+    ("156.5678/sec)", 0),  # the rate lost its "(+": read as 1,565,678 before
+    ("156,567 (+8/sec)", 156567),
+])
+def test_the_honey_rate_is_not_part_of_the_honey(monkeypatch, text, honey):
+    monkeypatch.setattr(reports.ocr, "ocrFunc", lambda _cap: [(None, (text, 1.0))])
+    assert reports.ReportMixin._readHoneyNumber(None) == honey

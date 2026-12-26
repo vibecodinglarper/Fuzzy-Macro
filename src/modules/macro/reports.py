@@ -80,8 +80,10 @@ class ReportMixin:
             for i in result:
                 if i == "(" or i == "+" or i == "/" or (i.isspace() and honeyText):
                     break
-                elif i.isdigit() or (i == "," and honeyText):
+                elif i.isdigit():
                     honeyText += i
+                elif i in ",." and honeyText:  # a comma can read as a dot
+                    honeyText += ","
             # some text readers miss commas, so a group can also hold six or more digits
             if honeyText and all(group and len(group) % 3 == 0 for group in honeyText.split(",")[1:]):
                 return int(honeyText.replace(",", ""))
