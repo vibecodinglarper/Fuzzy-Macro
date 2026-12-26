@@ -9,7 +9,8 @@ from modules.screen.imageSearch import captureLogicalBGR
 HEALTH_RED = 0x6B131A
 HEALTH_GREEN = 0x1FE744
 SPRINKLER = 0x01D8FF
-LOST_AFTER_MISSES = 11      # health bar not seen this many times in a row: give up on this mondo
+LOST_AFTER_MISSES = 11      # health bar not seen this many times in a row: one search is over
+LOST_AFTER_SECS = 60        # searches start again from the sprinkler until the bar was gone this long
 RED_ONLY_AFTER = 10         # seconds of looking for red and green before only red is looked for
 # After the bar is seen, the walk aims this far (right, down) from it. At loop 200-202 it changes,
 # and at 202 the counter starts again.
@@ -112,6 +113,7 @@ class MondoMixin:
                 self.keyboard.walk("a", 2.3)
                 anchored = self.placeSprinkler()
             startedAt = time.monotonic()
+            lastSeenAt = startedAt
             loops = misses = 0
             recentered = False
             offsetX, offsetY = AIM[202]
@@ -136,13 +138,17 @@ class MondoMixin:
                     return "died"
                 now = datetime.now(timezone.utc)
                 if misses > LOST_AFTER_MISSES:
-                    return "lost"
+                    if time.monotonic() - lastSeenAt >= LOST_AFTER_SECS:
+                        return "lost"
+                    misses = 0
+                    recentered = False
                 if now.minute + now.second / 60 >= 15 or (endTime and now > endTime):
                     return "time"
                 lookingForGreen = time.monotonic() - startedAt < RED_ONLY_AFTER
                 bar = self.mondoHealthBar(self.mondoFrame(), lookingForGreen)
                 if bar:
                     self.mondoSeen = True
+                    lastSeenAt = time.monotonic()
                     misses = 0
                     recentered = False
                     if loops < 200:
@@ -153,7 +159,8 @@ class MondoMixin:
                 else:
                     misses += 1
                     keys = {1: ("a", "s"), 2: ("s", "d"), 3: ("d", "w"), 0: ("w", "a")}[misses % 4]
-                    self.keyboard.multiWalk(keys, misses, False)
+                    # in tiles: the same numbers in seconds ran off the field while mondo stood just out of view
+                    self.keyboard.multiTileWalk(keys, misses)
                 if loops >= 202:
                     loops = 0
                 if misses % 4 == 0 and now.minute + now.second / 60 < 0.1:
