@@ -8,7 +8,7 @@ from modules.misc.docs import guide
 from modules.misc.settings_defaults import FUZZY_AI_RUNTIME_DEFAULTS
 from modules.controls.sleep import InterruptRequested, interrupt_cleanup, is_stopped, pause_aware_time as time, paused_seconds, sleep
 from modules.gather_session import (
-    pattern_supports_field, field_pattern_variables, convert_due, GatherPatternRunner, GatherSession, HeldCondition,
+    pattern_supports_field, field_pattern_variables, convert_due, GatherPatternRunner, GatherSession, HeldCondition, wreathWorthWaiting,
 )
 from modules.quest_planning import quest_check_due, kill_objective_mob
 from modules.submacros import patternSync
@@ -1025,8 +1025,8 @@ class GatherMixin:
                     endedForBalloon = True
                     keepGathering = False
                 elif not infiniteGather and not stopWhen and getGatherTime() > maxGatherTime:
-                    if honeyWreathReturnEnabled and isHoneyWreathReady():
-                        backpack = self.getBackpack()
+                    backpack = self.getBackpack() if honeyWreathReturnEnabled and isHoneyWreathReady() else None
+                    if backpack is not None and wreathWorthWaiting(getGatherTime(), backpack, fieldSetting["backpack"], maxGatherTime):
                         if backpack >= fieldSetting["backpack"]:
                             self.logger.webhook(
                                 "Gathering: Ended",

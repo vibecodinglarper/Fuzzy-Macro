@@ -119,6 +119,16 @@ class HeldCondition:
         return self.seconds > 0 and now - self._since >= self.seconds
 
 
+def wreathWorthWaiting(elapsed, backpack, target, limit):
+    """Whether a gather past its time limit should stay until the bag is full enough for the Honey Wreath.
+
+    Only if the bag, filling as fast as it has so far, gets there within one more time limit.
+    """
+    if backpack >= target:
+        return True
+    return backpack > 0 and elapsed * (target - backpack) / backpack <= limit
+
+
 class GatherSession:
     """Owns a Gather Session's clock, pattern execution, and cleanup."""
 

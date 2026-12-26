@@ -139,3 +139,35 @@ def test_sticker_stack_only_runs_out_of_tickets_when_it_used_one(monkeypatch, st
 
     assert collectibles.CollectiblesMixin.claimStickerStack(host) is stickerFound
     assert saved == ({} if stickerFound else {"sticker_stack": False})
+
+
+@pytest.mark.parametrize("walks", (False, True))
+def test_a_walker_picks_the_wreath_tokens_up_its_own_way(monkeypatch, tmp_path, walks):
+    monkeypatch.setattr(collectibles, "is_stopped", lambda: False)
+    (tmp_path / "src").mkdir()
+    for folder in ("walk", "walk/claim"):
+        (tmp_path / "paths/collect" / folder).mkdir(parents=True)
+        (tmp_path / "paths/collect" / folder / "wreath.py").write_text("")
+    monkeypatch.chdir(tmp_path / "src")
+    macro = MagicMock()
+    macro.setdat = {"walk_to_fields": walks}
+    macro.location = "spawn"
+    macro.collectCooldowns = {"wreath": 30 * 60}
+    macro.isBesideE.return_value = "admire the honey wreath"
+    macro.getSettledHoney.side_effect = [100, 900]
+    collectibles.CollectiblesMixin.collect(macro, "wreath")
+    assert [call.args[0] for call in macro.runPath.call_args_list] == (
+        ["collect/walk/wreath", "collect/walk/claim/wreath"] if walks else ["collect/wreath", "collect/claim/wreath"])
+
+
+@pytest.mark.parametrize("elapsed, backpack, waits", (
+    (510, 17, False),  # 39 more minutes on a small hive
+    (480, 60, True),  # under 5
+    (480, 47, False),
+    (480, 95, True),
+    (480, 0, False),  # an unreadable bag
+))
+def test_a_gather_waits_for_the_wreath_only_if_the_bag_is_nearly_there(elapsed, backpack, waits):
+    from modules.gather_session import wreathWorthWaiting
+
+    assert wreathWorthWaiting(elapsed, backpack, 95, 480) is waits

@@ -736,7 +736,10 @@ class CollectiblesMixin:
             if is_stopped():
                 updateHourlyTime()
                 return
-            self.runPath(f"collect/claim/{objective}", fileMustExist=False)
+            claimPath = f"collect/claim/{objective}"
+            if walkPath and os.path.isfile(f"../paths/collect/walk/claim/{objective}.py"):
+                claimPath = f"collect/walk/claim/{objective}" # the walk ends somewhere else than the cannon's route
+            self.runPath(claimPath, fileMustExist=False)
             if is_stopped():
                 updateHourlyTime()
                 return
