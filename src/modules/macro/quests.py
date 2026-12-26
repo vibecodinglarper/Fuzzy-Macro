@@ -1267,7 +1267,8 @@ class QuestMixin:
                             matches.append(objective)
                     elif kind == "gather" and all(word in words for word in target.replace("_", " ").split()):
                         matches.append(objective)
-                return matches
+                # "pollen from the Blue Flower Field" names the color as well, but a field's row is only about the field
+                return [objective for objective in matches if objective.startswith("gather_")] or matches
 
             def getBrownPanelStatus(panel, textChunk):
                 if objectiveTextShowsIncompleteProgress(textChunk):

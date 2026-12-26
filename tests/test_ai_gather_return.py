@@ -682,10 +682,11 @@ def test_gather_notices_a_death_and_ends_at_the_hive():
     body.body[0].body = [branch]
     module = ast.fix_missing_locations(ast.Module(body=[watch, body], type_ignores=[]))
     events = []
-    paused = iter([True, False, False, False])
+    message = (1, (2, 3))
+    paused = iter([True] + [False] * 6)
     host = types.SimpleNamespace(
         died=False, logger=_FakeLogger(), clear_task_status=lambda: None,
-        blueTextImageSearch=Mock(side_effect=[OSError("no screen"), None, (1, (2, 3))]),
+        blueTextImageSearch=Mock(side_effect=[message, OSError("no screen"), message, None, message, message]),
         reset=lambda: events.append("reset"))
     env = dict(self=host, gatherStopped=False, isGatherPaused=lambda: next(paused),
                time=types.SimpleNamespace(sleep=lambda seconds: None),
@@ -694,7 +695,7 @@ def test_gather_notices_a_death_and_ends_at_the_hive():
 
     env["deathWatchThread"]()
     assert host.died is True
-    assert [call.args for call in host.blueTextImageSearch.call_args_list] == [("died",)] * 3
+    assert [call.args for call in host.blueTextImageSearch.call_args_list] == [("died",)] * 6
     env["play"](host)
     assert events == ["stop", "reset"]
 

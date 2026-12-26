@@ -88,3 +88,21 @@ def test_only_the_digits_are_left_without_their_outline():
     cap.putpixel((2, 0), (10, 10, 10))  # its outline
     picture = reports.ReportMixin._honeyWithoutOutline(cap)
     assert [picture.getpixel((x, 0))[0] for x in range(4)] == [255, 10, 255, 255]
+
+
+def test_brown_bear_blue_flower_row_is_not_also_the_blue_pollen_row():
+    import ast
+    import re
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "src" / "modules" / "macro" / "quests.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    node, = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "brownObjectivesNamedInText"]
+    owner = type("Owner", (), {"convertCyrillic": staticmethod(lambda text: text)})()
+    env = dict(re=re, self=owner, titleObjectives=["pollen_blue", "gather_blue flower", "gather_bamboo"])
+    exec(compile(ast.Module(body=[node], type_ignores=[]), str(path), "exec"), env)
+    named = env["brownObjectivesNamedInText"]
+
+    assert named("Collect 20,000 pollen from the Blue Flower Field. Complete!") == ["gather_blue flower"]
+    assert named("Collect 20,000 Blue Pollen. 3,000/20,000") == ["pollen_blue"]
+    assert named("Collect 20,000 pollen from the Bamboo Field.") == ["gather_bamboo"]

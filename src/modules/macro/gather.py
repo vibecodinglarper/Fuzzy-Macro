@@ -672,13 +672,17 @@ class GatherMixin:
 
         def deathWatchThread():
             #a death puts the character back at the hive, where the pattern would go on and its clicks open bee windows
+            seen = False
             while not gatherStopped:
                 try:
-                    if not isGatherPaused() and self.blueTextImageSearch("died"):
-                        self.died = True
-                        return
+                    #twice in a row, because other blue text can come close to matching
+                    found = not isGatherPaused() and bool(self.blueTextImageSearch("died"))
                 except Exception:
-                    pass
+                    found = False
+                if found and seen:
+                    self.died = True
+                    return
+                seen = found
                 time.sleep(0.5)
 
         mouse.moveBy(10,5)
