@@ -144,8 +144,7 @@ def test_honey_with_a_short_comma_group_is_read_again(monkeypatch, texts, honey)
     from PIL import Image
     from modules.macro import reports
     monkeypatch.setattr(reports, "mssScreenshot", lambda *args: Image.new("RGB", (245, 36)))
-    texts = {36: texts[0], 72: texts[-1]}
-    monkeypatch.setattr(reports.ocr, "ocrFunc", lambda image: [[None, (texts[image.height], 1)]])
+    monkeypatch.setattr(reports.ocr, "ocrFunc", lambda image: [[None, (texts[0 if image.height == 36 else -1], 1)]])
     host = reports.ReportMixin()
     host.robloxWindow = SimpleNamespace(mx=0, my=0, mw=1920, yOffset=21)
     assert host.getHoney() == honey

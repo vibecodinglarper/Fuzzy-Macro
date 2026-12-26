@@ -1,4 +1,5 @@
 import cv2
+import numpy as np
 import traceback
 from datetime import datetime
 from functools import lru_cache
@@ -64,32 +65,55 @@ class ReportMixin:
         # the bar starts about 270 points left of centre and the Pollen bar begins to the right of centre;
         # a 14-digit number is ~145 points wide in the new font, so a narrow crop cuts off the leading digits
         cap = mssScreenshot(self.robloxWindow.mx+(self.robloxWindow.mw//2-275), self.robloxWindow.my+self.robloxWindow.yOffset+5, 245, 36)
-        # the same picture at another size usually reads right
-        return self._readHoneyNumber(cap) or self._readHoneyNumber(cap.resize((cap.width*2, cap.height*2), Image.BICUBIC))
+        # The outline around the digits makes a comma read as a digit ("349,315" as "3495315"), so a number without
+        # all its commas is read again without the outline, and only counts when no picture shows them.
+        # The same picture at another size also helps against letters in the number.
+        loose = 0
+        for outline, size in ((True, 1), (False, 1), (False, 3), (True, 2)):
+            picture = cap if outline else self._honeyWithoutOutline(cap)
+            if size > 1:
+                picture = picture.resize((cap.width*size, cap.height*size), Image.BICUBIC)
+            honey, hasCommas = self._readHoneyNumber(picture)
+            if hasCommas:
+                return honey
+            loose = loose or honey
+        return loose
+
+    @staticmethod
+    def _honeyWithoutOutline(cap):
+        """The light yellow digits in black on white; their black outline and the grey bar turn white."""
+        rgb = np.asarray(cap.convert("RGB")).astype(int)
+        light = np.minimum(rgb[..., 0], rgb[..., 1])
+        return Image.fromarray((255 - np.clip((light - 120) * 255 // 110, 0, 255)).astype("uint8")).convert("RGB")
 
     @staticmethod
     def _readHoneyNumber(cap):
-        """The honey number in the picture, or 0 when it can't be read or a comma group is short of digits.
+        """The honey number in the picture and whether it has a comma at every third digit, which a number below 1000
+        can't show. The number is 0 when it can't be read or a comma group is short of digits.
         macOS can read the last digit as letters ("5,038,974,954,12îš"), which made the number ten times too small."""
         ocrres = ocr.ocrFunc(cap)
         honeyText = ""
         try:
             # boxes are joined with a space and the read stops at the first gap after the number, so
             # a rate box ("(+533,110/sec)") that lost its "(+" cannot have its digits glued on
+            # the number itself can come in two boxes, in any order: "315" and "349,"
+            if all(x[0] for x in ocrres):
+                ocrres = sorted(ocrres, key=lambda x: min(point[0] for point in x[0]))
             result = ' '.join([x[1][0] for x in ocrres])
             for i in result:
+                if i.isspace() and honeyText.endswith(","):
+                    continue
                 if i == "(" or i == "+" or i == "/" or (i.isspace() and honeyText):
                     break
-                elif i.isdigit():
+                elif i.isdigit() or (i == "," and honeyText):
                     honeyText += i
-                elif i in ",." and honeyText:  # a comma can read as a dot
-                    honeyText += ","
             # some text readers miss commas, so a group can also hold six or more digits
             if honeyText and all(group and len(group) % 3 == 0 for group in honeyText.split(",")[1:]):
-                return int(honeyText.replace(",", ""))
+                honey = int(honeyText.replace(",", ""))
+                return honey, "," in honeyText and honeyText == f"{honey:,}"
         except Exception:
             pass
-        return 0
+        return 0, False
 
     def getSettledHoney(self, agreedOnly=False):
         """Honey that two reads in a row agree on, so one misread digit is not recorded. Without agreement in

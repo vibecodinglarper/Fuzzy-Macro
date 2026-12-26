@@ -45,12 +45,46 @@ def test_a_missed_hive_is_remembered_with_a_picture(monkeypatch, tmp_path):
     assert trips["field_to_hive/dandelion"][0]["reached"] is False
 
 
-@pytest.mark.parametrize("text, honey", [
-    ("156,567", 156567),
-    ("156.567", 156567),
-    ("156.5678/sec)", 0),  # the rate lost its "(+": read as 1,565,678 before
-    ("156,567 (+8/sec)", 156567),
+@pytest.mark.parametrize("reads, honey, looks", [
+    (["349,315"], 349315, 1),
+    (["349,315 (+8/sec)"], 349315, 1),
+    (["3495315", "349,315"], 349315, 2),  # seen in the game: the comma read as a 5
+    (["3495315", "315", "349,315"], 349315, 3),  # half the number does not count while a whole one can be found
+    (["1,2345678", "1,234,678"], 1234678, 2),
+    (["950"] * 4, 950, 4),
+    (["349315"] * 4, 349315, 4),  # a text reader that misses commas still counts
+    ([""] * 4, 0, 4),
 ])
-def test_the_honey_rate_is_not_part_of_the_honey(monkeypatch, text, honey):
-    monkeypatch.setattr(reports.ocr, "ocrFunc", lambda _cap: [(None, (text, 1.0))])
-    assert reports.ReportMixin._readHoneyNumber(None) == honey
+def test_a_comma_read_as_a_digit_is_not_part_of_the_honey(monkeypatch, reads, honey, looks):
+    seen = []
+
+    def read(cap):
+        seen.append(cap.size)
+        return [(None, (reads[len(seen) - 1], 1.0))]
+
+    monkeypatch.setattr(reports, "mssScreenshot", lambda *_args: Image.new("RGB", (245, 36)))
+    monkeypatch.setattr(reports.ocr, "ocrFunc", read)
+    macro = SimpleNamespace(
+        robloxWindow=SimpleNamespace(mx=0, my=0, mw=1920, yOffset=21),
+        _readHoneyNumber=reports.ReportMixin._readHoneyNumber,
+        _honeyWithoutOutline=reports.ReportMixin._honeyWithoutOutline,
+    )
+    assert reports.ReportMixin.getHoney(macro) == honey
+    assert len(seen) == looks
+
+
+def test_honey_split_over_two_boxes_is_read_from_left_to_right(monkeypatch):
+    def box(left):
+        return [(left, 0), (left + 40, 0), (left + 40, 20), (left, 20)]
+
+    boxes = [(box(0), ("ney", 1)), (box(90), ("362 (+57/sec", 1)), (box(50), ("440,", 1))]
+    monkeypatch.setattr(reports.ocr, "ocrFunc", lambda _cap: boxes)
+    assert reports.ReportMixin._readHoneyNumber(None) == (440362, True)
+
+
+def test_only_the_digits_are_left_without_their_outline():
+    cap = Image.new("RGB", (4, 1), (110, 113, 114))  # the grey bar
+    cap.putpixel((1, 0), (255, 226, 120))  # a digit
+    cap.putpixel((2, 0), (10, 10, 10))  # its outline
+    picture = reports.ReportMixin._honeyWithoutOutline(cap)
+    assert [picture.getpixel((x, 0))[0] for x in range(4)] == [255, 10, 255, 255]
