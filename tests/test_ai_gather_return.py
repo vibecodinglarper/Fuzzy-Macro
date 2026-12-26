@@ -662,3 +662,50 @@ def test_patrol_stop_on_release_ends_movement(monkeypatch):
     assert interrupted and x == pytest.approx(y) and x >= 1
     assert timed.presses == ["w", "d"]
     assert not timed.keys
+
+
+def _gather_nodes(kind, matches):
+    path = os.path.join(SRC_DIR, "modules", "macro", "gather.py")
+    with open(path, encoding="utf-8") as handle:
+        tree = ast.parse(handle.read(), filename=path)
+    return [n for n in ast.walk(tree) if isinstance(n, kind) and matches(n)]
+
+
+def test_gather_notices_a_death_and_ends_at_the_hive():
+    from unittest.mock import Mock
+
+    watch, = _gather_nodes(ast.FunctionDef, lambda n: n.name == "deathWatchThread")
+    branch, = _gather_nodes(ast.If, lambda n: ast.unparse(n.test) == "self.died")
+    branch.orelse = []
+    # The gather loop comes round after the watcher; "walked" stands for the return walk that follows the loop.
+    body = ast.parse("def play(self):\n    while True:\n        pass\n    walked()").body[0]
+    body.body[0].body = [branch]
+    module = ast.fix_missing_locations(ast.Module(body=[watch, body], type_ignores=[]))
+    events = []
+    paused = iter([True, False, False, False])
+    host = types.SimpleNamespace(
+        died=False, logger=_FakeLogger(), clear_task_status=lambda: None,
+        blueTextImageSearch=Mock(side_effect=[OSError("no screen"), None, (1, (2, 3))]),
+        reset=lambda: events.append("reset"))
+    env = dict(self=host, gatherStopped=False, isGatherPaused=lambda: next(paused),
+               time=types.SimpleNamespace(sleep=lambda seconds: None),
+               stopGather=lambda: events.append("stop"), walked=lambda: events.append("walk"))
+    exec(compile(module, "gather", "exec"), env)
+
+    env["deathWatchThread"]()
+    assert host.died is True
+    assert [call.args for call in host.blueTextImageSearch.call_args_list] == [("died",)] * 3
+    env["play"](host)
+    assert events == ["stop", "reset"]
+
+
+def test_death_watch_ends_with_the_gather():
+    from unittest.mock import Mock
+
+    watch, = _gather_nodes(ast.FunctionDef, lambda n: n.name == "deathWatchThread")
+    host = types.SimpleNamespace(died=False, blueTextImageSearch=Mock())
+    env = dict(self=host, gatherStopped=True)
+    exec(compile(ast.Module(body=[watch], type_ignores=[]), "gather", "exec"), env)
+    env["deathWatchThread"]()
+    assert host.died is False
+    host.blueTextImageSearch.assert_not_called()

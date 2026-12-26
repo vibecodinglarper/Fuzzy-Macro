@@ -670,6 +670,17 @@ class GatherMixin:
                     inactive.update(False, time.time())
                 time.sleep(1)
 
+        def deathWatchThread():
+            #a death puts the character back at the hive, where the pattern would go on and its clicks open bee windows
+            while not gatherStopped:
+                try:
+                    if not isGatherPaused() and self.blueTextImageSearch("died"):
+                        self.died = True
+                        return
+                except Exception:
+                    pass
+                time.sleep(0.5)
+
         mouse.moveBy(10,5)
         self.keyboard.releaseMovement()
 
@@ -750,6 +761,7 @@ class GatherMixin:
             if inactiveHoneyResetEnabled:
                 inactiveHoneyThread = threading.Thread(target=inactiveHoneyTimerThread, daemon=True)
                 inactiveHoneyThread.start()
+            threading.Thread(target=deathWatchThread, daemon=True).start()
             if not self.acquireInventoryForGather():
                 stopGather()
                 return
@@ -998,7 +1010,7 @@ class GatherMixin:
                     self.logger.webhook("","Player died", "red","screen", ping_category="ping_character_deaths")
                     time.sleep(0.4)
                     self.reset()
-                    break
+                    return #already at the hive, so there is nothing to walk back from
                 elif (
                     self.setdat.get("macro_mode", "normal") not in ("quest", "alt", "boost")
                     and not isSproutGather
