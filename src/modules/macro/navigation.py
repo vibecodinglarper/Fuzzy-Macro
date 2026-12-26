@@ -15,7 +15,9 @@ from modules.macro.game_data import (
 )
 # Custom paths run with this module's globals.
 from modules.screen.color_check import get_sample_colors, percent_pixels_similar_to_color  # noqa: F401
-from modules.screen.screenshot import mssScreenshotNP
+from modules.macro.route_memory import RouteMemory
+from modules.misc.settingsManager import getUserDataPath
+from modules.screen.screenshot import mssScreenshot, mssScreenshotNP
 
 FAST_PLANTER_PATHS = False
 
@@ -36,6 +38,36 @@ class NavigationMixin:
             with open(pyPath) as path_file:
                 exec(path_file.read(), globals(), namespace)
             return namespace.get("result")
+
+    def recordHiveWalk(self, field, found):
+        """Remember whether the walk home from a field ended at the hive. A miss also keeps a picture of where it ended,
+        the latest one per field, to correct the route from."""
+        RouteMemory(getUserDataPath("route_memory.json")).record(f"field_to_hive/{field}", found)
+        if found:
+            return
+        try:
+            window = self.robloxWindow
+            folder = getUserDataPath("missed_hive")
+            os.makedirs(folder, exist_ok=True)
+            mssScreenshot(window.mx, window.my, window.mw, window.mh).convert("RGB").save(os.path.join(folder, f"{field}.jpg"))
+        except Exception as error:
+            print(f"Could not save the missed hive picture: {error}")
+
+    def walkMoves(self, key, tiles, threshold=12):
+        """Walk and tell whether the character moved. The camera follows it, so a real step shifts the whole view, while
+        walking into a wall leaves it still. For paths that feel their way around something."""
+        def view():
+            window = self.robloxWindow
+            shot = mssScreenshotNP(int(window.mx + window.mw * 0.2), int(window.my + window.mh * 0.15),
+                                   int(window.mw * 0.6), int(window.mh * 0.65))
+            return shot[::20, ::20, :3].astype(int)
+        sleep(0.25)
+        before = view()
+        self.keyboard.tileWalk(key, tiles)
+        sleep(0.25)
+        change = abs(view() - before).mean()
+        print(f"walkMoves {key} {tiles}: view changed by {change:.1f}")
+        return change > threshold
 
     def faceDirection(self, field, dir):
         keys = fieldFaceNorthKeys[field]

@@ -1,0 +1,22 @@
+# Walking routes: what each try taught
+
+One line per lesson. Read this before changing a route, add to it after.
+
+- All: the camera faces the hives after a reset, and `ramp_to_field/bamboo` ends facing the same way as the cannon path does.
+- Black Bear: 7 tiles back from the ramp stopped short of his pad three times in a row, 10 reached it.
+- Panda Bear: the cannon route's last turns don't fit, because walking ends further south in Bamboo. South of the blender the platform is too high to jump. 13 tiles north it can be climbed.
+- Panda Bear: two hops, or one long one, fly over the platform into Blue Flower. The battle leaderboard blocks a straight walk south.
+- Panda Bear, untested shortcut: the green 5 bee arch by the hub opens straight onto the red floor by the Snowbear.
+- Honey Wreath: the cannon's base stops the character, so go round the back. The prompt says "uninspired" until Black Bear's Honey Wreath quest is done.
+- Brown Bear: his ledge can't be climbed from the front, its ramp is on the left. Walking right along the ledge passes in front of his disk, so use the side wall as the fixed point and come back 3 tiles left.
+- Talking: once is enough for a quest, and a second talk hands out the bear's other one. More talks only replay tips.
+- Science Bear: he is up the ramp by the 10 bee gate, next to the Beesmas Lights and the yellow cannon (12). The corner behind the honey machine is a fixed point to start the climb from.
+- Pro Shop: just inside the 10 bee gate, past the honey dispenser and the memory match. "Open Shop" shows anywhere in the room.
+- Science Bear to Pro Shop: hopping off his ledge to the left lands in Bamboo, not at the shop.
+- Bee Bear: in front of the hives by the All-Time board, not on the far side of Dandelion.
+- Royal jellies: roll the silver (rare) bees. Bee Bear's second quest asks for one, so take that quest first.
+- Panda Bear: a fixed sidestep past the leaderboard fails, 3 tiles caught its frame and 4.5 fell off the ledge. `self.walkMoves(key, tiles)` tells whether a step really moved the character (blocked reads about 0.3, moving about 28). Use it for any tight gap.
+- Resetting empties the bag. Never reset with pollen in it; walk home and convert, or walk from the hive to the Honey Wreath.
+- Honey Wreath: walk right into the wall, then step back 4 tiles.
+- `field_to_hive/dandelion.py` and `blue flower.py` held keys for fixed seconds, which fell short at 24 movespeed and lost the bag. Their sleeps are now scaled by `28/ws`; not tested in game yet. Bamboo uses the Blue Flower one.
+- A walk home that misses the hive now sweeps right after sweeping left, before it resets. Look in `src/data/user/missed_hive` for a picture of each field's latest miss.

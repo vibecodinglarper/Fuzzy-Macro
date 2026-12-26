@@ -1110,6 +1110,31 @@ class GatherMixin:
         else:
             stopGather()
 
+        def sweepForHive(key):
+            """Walk one way for up to 10 seconds until the hive's prompt shows. None when the macro stopped during a pause."""
+            try:
+                self.keyboard.keyDown(key)
+                st = time.time()
+                while time.time()-st < 10:
+                    pausedBefore = paused_seconds()
+                    checkStart = time.time()
+                    if self.checkPauseAndWait():
+                        return None
+                    wasPaused = paused_seconds() > pausedBefore
+                    if wasPaused:
+                        st += time.time() - checkStart
+                    if self.isBesideEImage("makehoney"):
+                        return True
+                    if time.time() - st >= 10:
+                        break
+                    if wasPaused:
+                        if is_stopped():
+                            break
+                        self.keyboard.keyDown(key)
+            finally:
+                self.keyboard.keyUp(key)
+            return False
+
         def walkToHive(convertAtHive=True, returnToSprinkler=True):
             if is_stopped():
                 return False
@@ -1163,27 +1188,16 @@ class GatherMixin:
             if pathResult is False or is_stopped():
                 return False
             #find hive and convert
-            try:
-                self.keyboard.keyDown("a")
-                st = time.time()
-                while time.time()-st < 10:
-                    pausedBefore = paused_seconds()
-                    checkStart = time.time()
-                    if self.checkPauseAndWait():
-                        return False
-                    wasPaused = paused_seconds() > pausedBefore
-                    if wasPaused:
-                        st += time.time() - checkStart
-                    if self.isBesideEImage("makehoney"):
-                        break
-                    if time.time() - st >= 10:
-                        break
-                    if wasPaused:
-                        if is_stopped():
-                            break
-                        self.keyboard.keyDown("a")
-            finally:
-                self.keyboard.keyUp("a")
+            # Left along the hives first. A miss sweeps back to the right before giving up, because a reset empties the bag.
+            foundHive = False
+            for sweepKey in ("a", "d"):
+                foundHive = sweepForHive(sweepKey)
+                if foundHive is None:
+                    return False
+                if foundHive or is_stopped():
+                    break
+            if not is_stopped():
+                self.recordHiveWalk(field, foundHive)
             #in case we overrun
             time.sleep(0.4)
             if is_stopped():
@@ -1264,7 +1278,7 @@ class GatherMixin:
         if honeyWreathPending:
             if walkToHive(convertAtHive=False):
                 self.logger.webhook("", "Claiming Honey Wreath before converting", "dark brown", "screen")
-                self.collect("wreath")
+                self.collect("wreath", fromHive=True)
                 getattr(self, "noteTaskRun", lambda _id: None)("collect_wreath")
                 self.reset(convert=True)
             gooTimerActive = False

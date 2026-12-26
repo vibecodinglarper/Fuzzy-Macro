@@ -1,3 +1,4 @@
+import os
 from modules.misc.imageManipulation import average_hash
 import math
 import re
@@ -510,7 +511,8 @@ class CollectiblesMixin:
         time.sleep(1)
         self.toggleInventory("close")
 
-    def collect(self, objective):
+    def collect(self, objective, fromHive=False):
+        """fromHive: the player already stands at their hive with a full bag, which a reset would empty."""
         self.set_task_status(objective, activity=objective)
         reached = None
         objectiveData = mergedCollectData[objective]
@@ -518,6 +520,10 @@ class CollectiblesMixin:
         st = time.time()
         def updateHourlyTime():
             self.hourlyReport.addHourlyStat("misc_time", time.time()-st)
+        # Accounts that can't fire the red cannon yet walk to the collects that have a walking route
+        walkPath = None
+        if self.setdat.get("walk_to_fields", False) and os.path.isfile(f"../paths/collect/walk/{objective}.py"):
+            walkPath = f"collect/walk/{objective}"
         #go to collect and check that player has reached
         for i in range(3):
             if is_stopped():
@@ -526,6 +532,10 @@ class CollectiblesMixin:
             self.logger.webhook("",f"Travelling: {displayName}","light blue")
             if objective in ["honey_dispenser", "gingerbread"]:
                 self.reset(convert=False)
+            elif walkPath:
+                if not (fromHive and i == 0) and not self.reset(convert=False):
+                    updateHourlyTime()
+                    return
             else:
                 if not self.travelToField(fieldTripFields.get(objective, ""), displayName):
                     updateHourlyTime()
@@ -610,7 +620,7 @@ class CollectiblesMixin:
                 })
                 return
             # Tolerate a missing path file and continue to per-objective handling.
-            self.runPath(f"collect/{objective}", fileMustExist=False)
+            self.runPath(walkPath or f"collect/{objective}", fileMustExist=False)
             if is_stopped():
                 updateHourlyTime()
                 return
@@ -689,6 +699,7 @@ class CollectiblesMixin:
             if objective in fieldBoosterData:
                 #the buff bar scan would otherwise move the alts for this booster before the field is read below
                 self.buffBarBoostPausedUntil = time.time() + 120 #safety cap, cleared once the field is handled below
+            honeyBefore = self.getSettledHoney(agreedOnly=True) if objective == "wreath" else 0
             for _ in range(1 if objective == "sticker_stack" else 2):
                 self.keyboard.press("e")
             #run the claim path (if it exists)
@@ -699,6 +710,11 @@ class CollectiblesMixin:
             if is_stopped():
                 updateHourlyTime()
                 return
+            if honeyBefore:
+                # The wreath pays in tokens, so this shows how many of them the claim path picked up.
+                honeyAfter = self.getSettledHoney(agreedOnly=True)
+                if honeyAfter:
+                    self.logger.webhook("", f"Honey Wreath tokens picked up: {honeyAfter - honeyBefore:,} honey", "light blue")
             if "memory_match" in objective:
                 if objective == "memory_match":
                     mmType = "normal"

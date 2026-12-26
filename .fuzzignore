@@ -18,3 +18,9 @@ src/assets/fuzzy-display/README.md
 
 # Read from main over the network, never from the install
 beesmas.txt
+
+# Lessons from recording walking routes
+paths/quests/walk/NOTES.md
+
+# Route recording and shop scripts
+tools/

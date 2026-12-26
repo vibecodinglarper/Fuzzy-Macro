@@ -15,6 +15,7 @@ import modules.misc.settingsManager as settingsManager
 import modules.screen.ocr as ocr
 from modules import bitmap_matcher
 from modules.controls.sleep import InterruptRequested, is_stopped, pause_aware_time as time, sleep
+from modules.macro.route_memory import RouteMemory, find_prompt
 from modules.macro.game_data import quest_data, fieldTripFields, MAIN_GAME_PLACE_ID
 from modules.quest_planning import (make_quest_objectives, objective_matches_text, objective_allowed, quest_giver_order,
                                     quest_item, FIXED_LINE_GIVERS, QUEST_ITEMS)
@@ -144,6 +145,11 @@ def matchQuestTitle(giver, text):
 
 
 class QuestMixin:
+    def saysComplete(self, text):
+        """Whether an objective's text says it is complete. The OCR can drop the space around the word or misread one letter
+        of it ("comnletetalk to"), which must not hold up the hand-in."""
+        return self._containsNearWord(self._compactPromptText(text), "complete")
+
     def recordQuestObjectives(self, giver, title, actions, statuses, remaining=None):
         if not hasattr(self, "questObservations"):
             self.questObservations = {}
@@ -904,6 +910,11 @@ class QuestMixin:
         # What the title search read, so a miss can say how close it came.
         titleSearch = {"lines": 0, "score": 0.0, "text": ""}
 
+        def isEventTitle(text):
+            # a dropped space or one wrong letter must not let an event quest through as a normal one
+            return any(self._containsNearWord(self._compactPromptText(text), self._compactPromptText(phrase))
+                       for phrase in questTitleBlacklistedPhrases.get(questGiver, []))
+
         def ocrQuestTitleFromScreen(screen):
             bestMatch = None
             questTitleNoise = ["talk", "complete", "compete", "competer", "collect", "field", "pollen", "tokens", "defeat", "catch"]
@@ -939,6 +950,11 @@ class QuestMixin:
                 if len(row["boxes"]) < 2:
                     continue
                 row["boxes"].sort(key=lambda item: item[0])
+                # "Black Bear's" "Honey Wreath": the first box alone would pass for one of the giver's normal quests
+                if isEventTitle("".join(line for _x, _bbox, line in row["boxes"])):
+                    eventBoxes = [bbox for _x, bbox, _line in row["boxes"]]
+                    lines = [entry for entry in lines if not any(entry[0] is bbox for bbox in eventBoxes)]
+                    continue
                 mergedBbox = [point for _x, bbox, _line in row["boxes"] for point in bbox]
                 lines.append((mergedBbox, " ".join(line for _x, _bbox, line in row["boxes"])))
             for bbox, line in lines:
@@ -958,7 +974,7 @@ class QuestMixin:
                         if bestMatch is None or score > bestMatch[0]:
                             bestMatch = (score, line, yPos)
                         continue
-                if any(phrase in line for phrase in questTitleBlacklistedPhrases.get(questGiver, [])):
+                if isEventTitle(line):
                     continue
                 hasColon = ":" in line
                 if any(noise in line for noise in questTitleNoise) and not hasColon:
@@ -1089,10 +1105,7 @@ class QuestMixin:
                 
                 ocrRes = ocr.ocrRead(img)
                 text = self.convertCyrillic(''.join([x[1][0].strip().lower() for x in ocrRes]))
-                for word in questTitleBlacklistedPhrases.get(questGiver, []):
-                    if word in text:
-                        break
-                else:
+                if not isEventTitle(text):
                     questTitleYPos = ry
                     if logDetection:
                         print(questTitleYPos)
@@ -1232,7 +1245,7 @@ class QuestMixin:
                     if greenScore > 0.25:
                         return "complete"
 
-                if re.search(r"\bcomplete(?:d)?\b", textChunk, re.IGNORECASE):
+                if self.saysComplete(textChunk):
                     return "complete"
                 return panel["status"]
 
@@ -1272,7 +1285,7 @@ class QuestMixin:
                             rows = region.astype(np.int16)
                             blue, green, red = rows[:, :, 0], rows[:, :, 1], rows[:, :, 2]
                             greenMask = (green > 120) & (green > red + 20) & (green > blue + 20)
-                            if float(np.mean(greenMask)) > 0.25 or re.search(r"\bcomplete(?:d)?\b", textChunk, re.IGNORECASE):
+                            if float(np.mean(greenMask)) > 0.25 or self.saysComplete(textChunk):
                                 status = "complete"
                     brownItems.append({
                         "text": textChunk,
@@ -1531,7 +1544,7 @@ class QuestMixin:
                     lines = [self.convertCyrillic(line[1][0].strip().lower()) for line in ocr.ocrRead(Image.fromarray(panelPixels))]
                     text = ' '.join(lines)
                     status = panel["status"]
-                    if re.search(r"\bcomplete(?:d)?\b", text, re.IGNORECASE):
+                    if self.saysComplete(text):
                         status = "complete"
                     if objectiveTextShowsIncompleteProgress(''.join(lines)):
                         status = "incomplete"
@@ -1590,7 +1603,7 @@ class QuestMixin:
                         objectiveData[1] = str(min(int(amount), 50))
                         objectives[panelRow] = "_".join(objectiveData)
 
-                if re.search(r"\bcomplete(?:d)?\b", completionText, re.IGNORECASE):
+                if self.saysComplete(completionText):
                     panel["status"] = "complete"
                 if objectiveTextShowsIncompleteProgress(textChunk):
                     panel["status"] = "incomplete"
@@ -1681,7 +1694,7 @@ class QuestMixin:
                         objectiveData[1] = str(min(int(amount), 50))
                         objectives[panelRow] = "_".join(objectiveData)
 
-                if not objectiveTextShowsIncompleteProgress(textChunk) and re.search(r"\bcomplete(?:d)?\b", completionText, re.IGNORECASE):
+                if not objectiveTextShowsIncompleteProgress(textChunk) and self.saysComplete(completionText):
                     observeRow(i, completionText, "complete", bottomIsQuestEnd or y + h < screen.shape[0])
                     completedObjectives.append(objectives[i])
                     color = (0, 255, 0)  #green
@@ -1757,6 +1770,14 @@ class QuestMixin:
         return self.recordQuestObjectives(questGiver, questTitle, objectives, observedStatuses, observedRemaining)
 
     def goToQuestGiver(self, questGiver, reason):
+        # Walk to Fields is for accounts that can't fire the red cannon (it needs 25 bee types), so quest givers are
+        # walked to as well. Without a walking route the trip is skipped: the cannon would only fail and rejoin.
+        walkPath = None
+        if self.setdat.get("walk_to_fields", False) and questGiver != "mother bear":
+            if not os.path.isfile(f"../paths/quests/walk/{questGiver}.py"):
+                self.logger.webhook("", f"No walking route to {questGiver} yet, and Walk to Fields is on. Skipping the trip", "orange")
+                return False
+            walkPath = f"quests/walk/{questGiver}"
         for _ in range(3):
             if is_stopped():
                 return False
@@ -1764,12 +1785,15 @@ class QuestMixin:
             if questGiver == "mother bear":
                 if not self.reset(convert=False):
                     return False
+            elif walkPath:
+                if not self.reset(convert=False):
+                    return False
             elif not self.travelToField(fieldTripFields.get(questGiver, ""), questGiver.title()):
                 return False
             if is_stopped():
                 return False
             self.logger.webhook("",f"Travelling: {questGiver} ({reason}) ","light blue")
-            self.runPath(f"quests/{questGiver}")
+            self.runPath(walkPath or f"quests/{questGiver}")
             if is_stopped():
                 return False
             self.location = "quest"
@@ -1784,6 +1808,15 @@ class QuestMixin:
                     break
                 time.sleep(0.6)
                 reached = self.isBesideE(["talk"] + questGiver.lower().split(" "), log=True)
+            if walkPath and not is_stopped():
+                def atPrompt(seen=[reached]):
+                    # the look above counts as the first one
+                    if seen:
+                        return seen.pop()
+                    sleep(0.3)
+                    return self.isBesideE(["talk"] + questGiver.lower().split(" "))
+                reached = find_prompt(RouteMemory(settingsManager.getUserDataPath("route_memory.json")), walkPath,
+                                      self.keyboard.tileWalk, atPrompt, is_stopped)
             if reached:
                 self.logger.webhook("",f"Reached {questGiver}","light green", "screen")
                 if is_stopped():
@@ -1800,6 +1833,30 @@ class QuestMixin:
                 self.logger.webhook("",f"Failed to reach {questGiver}","orange", "screen")
                 self.reset()
         return False
+
+    def declinePresent(self):
+        """With a Beesmas Present in the bag a bear asks "Give Present to ..." or "Talk to ...", and waits for a choice.
+        Choose to talk: who gets the Present is the player's decision. Returns whether the question was there."""
+        window = self.robloxWindow
+        left, top = window.mx + int(window.mw * 0.36), window.my + int(window.mh * 0.62)
+        talkRow = None
+        presentAsked = False
+        for bbox, (text, _conf) in ocr.ocrRead(mssScreenshot(left, top, int(window.mw * 0.28), int(window.mh * 0.24))):
+            line = self._compactPromptText(text)
+            if self._containsNearWord(line, "givepresent"):
+                presentAsked = True
+            elif line.startswith("talkto"):
+                talkRow = bbox
+        if not presentAsked or talkRow is None:
+            return False
+        returnTo = mouse.getPos()
+        scale = window.multi
+        mouse.moveTo(left + (talkRow[0][0] + talkRow[2][0]) // 2 // scale, top + (talkRow[0][1] + talkRow[2][1]) // 2 // scale)
+        time.sleep(0.2)
+        mouse.click()
+        time.sleep(0.5)
+        mouse.moveTo(*returnTo)
+        return True
 
     def clickdialog(self, mustFindDialog=False):
         if is_stopped():
@@ -1852,11 +1909,13 @@ class QuestMixin:
         # Move to dialog click point and click repeatedly until a stable visible change is detected
         mouse.moveTo(self.robloxWindow.mx + (self.robloxWindow.mw // 2), self.robloxWindow.my + (y + yr - 20))
         change_threshold = 30
-        for _ in range(80):
+        for attempt in range(80):
             if is_stopped():
                 break
             mouse.click()
             time.sleep(0.12)
+            if attempt % 10 == 9:
+                self.declinePresent()
             img = screenshotDialog()
             diff = abs(img - baseline)
             if diff > change_threshold:
