@@ -186,6 +186,11 @@ class QuestMixin:
         of it ("comnletetalk to"), which must not hold up the hand-in."""
         return saysPhrase(text, "complete")
 
+    def rowIsWhole(self, text, bottom, height):
+        """Whether a row's status can be trusted. One that touches the end of the picture may be cut off, but the last row
+        of a log that ends there is whole, and a finished one says so."""
+        return bottom < height or self.saysComplete(text)
+
     def recordQuestObjectives(self, giver, title, actions, statuses, remaining=None):
         if not hasattr(self, "questObservations"):
             self.questObservations = {}
@@ -1347,7 +1352,7 @@ class QuestMixin:
                         if objective in titleObjectives
                     ]
 
-                if len(mappedObjectives) == 1 and y + h < parseScreen.shape[0]:
+                if len(mappedObjectives) == 1 and self.rowIsWhole(textChunk, y + h, parseScreen.shape[0]):
                     observedStatuses[mappedObjectives[0]] = item["status"]
                 if not isComplete:
                     for objective in mappedObjectives:

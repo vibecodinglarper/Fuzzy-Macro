@@ -106,3 +106,15 @@ def test_brown_bear_blue_flower_row_is_not_also_the_blue_pollen_row():
     assert named("Collect 20,000 pollen from the Blue Flower Field. Complete!") == ["gather_blue flower"]
     assert named("Collect 20,000 Blue Pollen. 3,000/20,000") == ["pollen_blue"]
     assert named("Collect 20,000 pollen from the Bamboo Field.") == ["gather_bamboo"]
+
+
+@pytest.mark.parametrize("text, bottom, whole", (
+    # What the PC read for a finished Bamb-Spide, whose last row ends where the picture does.
+    ("collect 9,100 pollen from the spider field: completel talk to brown bear.", 100, True),
+    ("collect 9,100 pollen from the spider field: 4,", 100, False),
+    ("collect 9,100 pollen from the spider field: 4,000/9,100", 99, True),
+))
+def test_a_finished_last_row_counts_at_the_edge_of_the_picture(text, bottom, whole):
+    from modules.macro.quests import QuestMixin
+
+    assert QuestMixin.rowIsWhole(QuestMixin.__new__(QuestMixin), text, bottom, 100) is whole
