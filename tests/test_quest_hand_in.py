@@ -50,6 +50,24 @@ def test_a_normal_hand_in_gets_the_next_quest(monkeypatch):
     assert "no" not in events
 
 
+@pytest.mark.parametrize("found, minutesAgo, state, startsNow", [
+    (["gather_clover"], 90, 0, True),
+    (None, 25, 1, False),
+    (None, 90, 1, True),
+])
+def test_a_timed_bears_hour_runs_from_when_its_last_quest_was_taken(monkeypatch, found, minutesAgo, state, startsNow):
+    macro, _ = giver(monkeypatch, None)
+    now, saved = 1_000_000.0, {}
+    monkeypatch.setattr(quests.time, "time", lambda: now)
+    monkeypatch.setattr(quests.settingsManager, "getUserDataPath", lambda name: name)
+    monkeypatch.setattr(quests.settingsManager, "saveSettingFile", lambda key, value, path: saved.update({key: value}))
+    macro.getTiming = lambda name: now - minutesAgo * 60
+    macro.saveTiming = lambda name: saved.update({name: "now"})
+    macro.findQuest = lambda questGiver: found
+    assert macro.getNewQuest("brown bear", True) == found
+    assert saved == {"brown_bear_quest_state": state, **({"brown_bear_quest_cd": "now"} if startsNow else {})}
+
+
 @pytest.mark.parametrize("lines, clicked", [
     (["Mother Bear will take these", "stickers to complete the quest.", "Continue?"], False),
     (["Mother Bear will take these stickers."], False),

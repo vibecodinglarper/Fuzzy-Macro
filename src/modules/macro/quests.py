@@ -2128,8 +2128,9 @@ class QuestMixin:
         questObjective = self.findQuest(questGiver)
         if is_stopped(): return
         # Timed bear quests: when the bear has no quest to give after talking to it
-        # (whether we just submitted one or were only asking for a new one), start the
-        # 1-hour timer. Otherwise the bear is visited and scanned again every cycle.
+        # (whether we just submitted one or were only asking for a new one), wait out the
+        # hour. Otherwise the bear is visited and scanned again every cycle. The hour runs
+        # from when the last quest was taken, or from this visit when that is unknown.
         if questGiver in ["brown bear", "black bear"]:
             # One missed title read must not skip the bear for an hour, so read again
             # before treating the quest as absent.
@@ -2140,9 +2141,11 @@ class QuestMixin:
             timing_key = f"{questGiver.replace(' ', '_')}_quest_cd"
             try:
                 if questObjective is None:
-                    self.saveTiming(timing_key)
+                    if not 0 <= time.time() - (self.getTiming(timing_key) or 0) < 60 * 60:
+                        self.saveTiming(timing_key)
                     settingsManager.saveSettingFile(state_key, 1, settingsManager.getUserDataPath("timings.txt"))
                 else:
+                    self.saveTiming(timing_key)
                     settingsManager.saveSettingFile(state_key, 0, settingsManager.getUserDataPath("timings.txt"))
             except Exception:
                 pass
