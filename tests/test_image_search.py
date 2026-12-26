@@ -124,6 +124,7 @@ def test_reset_prescreens_every_popup_but_not_the_health_bar(monkeypatch):
             return lambda *args, **kwargs: None
 
     class Macro(hive.HiveMixin, macroScreen.ScreenMixin, quests.QuestMixin):
+        releaseLeftoverShiftLock = lambda self: False
         questMenuOpen = False
         keyboard = logger = Nothing()
         robloxWindow = type("Window", (), {"mx": 0, "my": 0, "mw": 1440, "mh": 900, "multi": 2})()

@@ -385,6 +385,7 @@ class HiveMixin:
 
         if is_stopped():
             return _finish_reset(False)
+        self.releaseLeftoverShiftLock()
         self.closeQuestMenu()
         self.alreadyConverted = False
         self.keyboard.releaseMovement()

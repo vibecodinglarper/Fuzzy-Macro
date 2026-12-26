@@ -27,12 +27,27 @@ class ShiftLockMixin:
             time.sleep(0.35)
 
     def enableShiftLock(self):
+        # Shift only toggles, so a lock that is already on would be turned off by it.
+        if mouse.pinned():
+            return
         # Enabling Shift Lock snaps the cursor to the window centre. Since Roblox 0.741 that
         # jump is applied as mouse movement and swings the camera, so centre the cursor first.
         mouse.moveTo(self.robloxWindow.mx + self.robloxWindow.mw // 2, self.robloxWindow.my + self.robloxWindow.mh // 2)
         self.keyboard.press("shift")
 
+    def releaseLeftoverShiftLock(self):
+        """Turn off a Shift Lock nobody asked for, such as one left on by a stop in the middle of a gather: with the
+        cursor held in the centre no button can be clicked. Returns whether there was one."""
+        if self.isGathering or not mouse.pinned():
+            return False
+        self.logger.webhook("", "Shift Lock was left on, turning it off", "dark brown")
+        self.disableShiftLock()
+        self._gatherShiftLockEnabled = False
+        return True
+
     def disableShiftLock(self):
+        if mouse.pinned() is False:
+            return
         # Wait for Roblox to release Shift Lock before cursor movement can turn the camera.
         self.keyboard.press("shift")
         time.sleep(0.3)

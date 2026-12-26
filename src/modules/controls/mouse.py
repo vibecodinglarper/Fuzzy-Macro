@@ -7,8 +7,8 @@ from modules.controls.sleep import heartbeat
 
 IS_WINDOWS = sys.platform == "win32"
 if IS_WINDOWS:
-    import ctypes
-    from modules.misc.appManager import robloxWindowGone
+    import ctypes.wintypes
+    from modules.misc.appManager import isAppFocusedWin, robloxWindowGone
     MOUSEEVENTF_MOVE = 0x0001
     MOUSEEVENTF_WHEEL = 0x0800
     MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP = 0x0002, 0x0004
@@ -110,6 +110,15 @@ def scroll(clicks, pause = False):
             time.sleep(pag.PAUSE)
         return
     pag.scroll(clicks, _pause = pause)
+
+def pinned():
+    """Whether Roblox holds the cursor on one spot, which it does while Shift Lock is on. None when that can't be told."""
+    if not IS_WINDOWS or not isAppFocusedWin():
+        return None
+    area = ctypes.wintypes.RECT()
+    if not ctypes.windll.user32.GetClipCursor(ctypes.byref(area)):
+        return None
+    return area.right - area.left <= 2 and area.bottom - area.top <= 2
 
 def getPos():
     return virtual_display.to_local(*pag.position())
