@@ -19,5 +19,6 @@ One line per lesson. Read this before changing a route, add to it after.
 - Resetting empties the bag. Never reset with pollen in it; walk home and convert, or walk from the hive to the Honey Wreath.
 - Honey Wreath: walk right into the wall, then step back 4 tiles.
 - Blue Flower and Bamboo: the usual walk home ended wedged in a wooden corner beside the hives at 24 movespeed, also with its sleeps scaled by speed. The walk from the ramp in reverse (`field_to_hive/walk`) found the hive both times and takes 23 to 27 seconds instead of 58 to 75. Push 20 tiles into the wall behind the hives before stepping back 4.5: 10 stopped short of it.
+- Cactus: the ramp route in reverse found the hive (46 seconds). Rose: the same trick drifted off course in the field's own part and missed; the usual `field_to_hive/rose` ended in front of the hives (68 seconds), so Rose has no file in `walk`.
 - `field_to_hive/dandelion.py` held keys for fixed seconds, which fell short at 24 movespeed. Its sleeps are now scaled by `28/ws`; not tested in game yet.
 - A walk home that misses the hive now sweeps right after sweeping left, before it resets. Look in `src/data/user/missed_hive` for a picture of each field's latest miss.
