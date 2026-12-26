@@ -713,6 +713,7 @@ def test_death_watch_ends_with_the_gather():
 
 
 SECOND_TRY = [("w", 25), ("a", 5), ("w", 25), ("a", 5), ("w", 60), ("s", 4.5)]
+FROM_CLUB = [("d", 15), ("w", 60), ("s", 4.5)]
 
 
 @pytest.mark.parametrize("found_on, moves, record", (
@@ -720,7 +721,8 @@ SECOND_TRY = [("w", 25), ("a", 5), ("w", 25), ("a", 5), ("w", 60), ("s", 4.5)]
     (2, ["a", "d"], [True]),
     (3, ["a", "d", *SECOND_TRY, "a"], [False]),
     (4, ["a", "d", *SECOND_TRY, "a", ("s", 5), "a"], [False]),
-    (None, ["a", "d", *SECOND_TRY, "a", ("s", 5), "a"], [False]),
+    (5, ["a", "d", *SECOND_TRY, "a", ("s", 5), "a", *FROM_CLUB, "d"], [False]),
+    (None, ["a", "d", *SECOND_TRY, "a", ("s", 5), "a", *FROM_CLUB, "d"], [False]),
 ))
 def test_a_missed_hive_gets_a_second_try(found_on, moves, record):
     from unittest.mock import Mock

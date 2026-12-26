@@ -1165,10 +1165,13 @@ class GatherMixin:
             #find hive and convert
             # Left along the hives first. A miss sweeps back to the right before giving up, because a reset empties the bag.
             # A walk that fell short feels its way forward to the hives, stepping left past what blocks it. That can end beside
-            # the last hive, too deep to pass it, so the last sweep starts a little further back.
+            # the last hive, too deep to pass it, so the next sweep starts a little further back. It can also stay stuck in front
+            # of the red cannon, and both sweeps then pass too far from the hives: they end at the club, so go up to the wall
+            # there and sweep back along all of them.
             secondTry = (("w", 25), ("a", 5), ("w", 25), ("a", 5), ("w", 60), ("s", 4.5))
+            fromClub = (("d", 15), ("w", 60), ("s", 4.5))
             foundHive = missed = False
-            for sweepKey, stepsBefore in (("a", ()), ("d", ()), ("a", secondTry), ("a", (("s", 5),))):
+            for sweepKey, stepsBefore in (("a", ()), ("d", ()), ("a", secondTry), ("a", (("s", 5),)), ("d", fromClub)):
                 if stepsBefore is secondTry:
                     missed = True
                     self.recordHiveWalk(field, False) # also when the second try finds it: the route itself fell short
