@@ -74,7 +74,11 @@ def _restore_reset_state_on_interrupt(func):
     return wrapper
 
 
+RESETS_WITHOUT_HIVE_LIMIT = 3 #resets in a row that don't end at the hive before the macro rejoins
+
+
 class HiveMixin:
+    resetsWithoutHive = 0 #resets in a row that didn't end at the hive, None on a server where no hive was claimed on purpose
     conversions = 0 #finished conversions, for the "after converting" task rule
     startHoneyUnchecked = False #True from reading the session's starting honey until the hive is reached
 
@@ -525,6 +529,8 @@ class HiveMixin:
             self.keyboard.releaseMovement()
             if is_stopped():
                 return _finish_reset(False)
+            if self.hiveIsLost(atHive):
+                return _finish_reset(False)
             for _ in range(8):
                 if is_stopped():
                     return _finish_reset(False)
@@ -565,6 +571,19 @@ class HiveMixin:
         else:
             self.logger.webhook("", "Unable to detect that player respawned at hive", "orange", "screen")
             return _finish_reset(False)
+
+    def hiveIsLost(self, atHive):
+        """Rejoin, which claims a hive, once several resets in a row didn't end at one. The game can move the player to
+        another server without a disconnect message, and nothing there belongs to them until they claim a hive: no bees,
+        no converting. Returns whether it rejoined."""
+        if self.resetsWithoutHive is None:
+            return False
+        self.resetsWithoutHive = 0 if atHive else self.resetsWithoutHive + 1
+        if self.resetsWithoutHive < RESETS_WITHOUT_HIVE_LIMIT:
+            return False
+        self.resetsWithoutHive = 0
+        self.rejoin(rejoinMsg=f"No hive after {RESETS_WITHOUT_HIVE_LIMIT} resets, rejoining to claim one")
+        return True
 
     def spinToFaceHive(self):
         """Spin the camera up to 4 times until the hive's respawn pad or balloon shows at the bottom of the screen."""

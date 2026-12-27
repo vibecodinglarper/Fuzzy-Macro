@@ -334,6 +334,7 @@ class RejoinMixin:
         self.questMenuOpen = False
         self.location = "spawn"
         self.cannonFromHive = False
+        self.resetsWithoutHive = 0 if claimHive else None
         placeId = str(placeId or MAIN_GAME_PLACE_ID)
         privateServerLinks = self._getRejoinServerLinks(usePrivateServer)
         self.logger.webhook("",rejoinMsg, "dark brown")
