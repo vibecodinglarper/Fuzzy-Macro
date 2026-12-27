@@ -298,6 +298,17 @@ class MobMixin:
                     noteWork(f"kill_{m}")
         settingsManager.saveDict(settingsManager.getUserDataPath("timings.txt"), timings)
 
+    def defeatIsForTarget(self):
+        """False when the Defeated message on screen only names other mobs, such as a rhino beetle beaten on the way
+        to a werewolf. A message that can't be read counts, as it did before the names were checked."""
+        target = getattr(self, "mobRunTarget", None)
+        if not target:
+            return True
+        text = self.readBlueText().replace(" ", "")
+        if target in text:
+            return True
+        return not any(name in text for name in mobRespawnTimes if name != target)
+
     #background thread function to determine if player has defeated the mob
     #time limit of 20/30/40s depending on bee count
     def mobRunAttackingBackground(self):
@@ -319,7 +330,7 @@ class MobMixin:
             if self.blueTextImageSearch("died", screen=screen):
                 self.mobRunStatus = "dead"
                 break
-            elif self.blueTextImageSearch("defeated", screen=screen):
+            elif self.blueTextImageSearch("defeated", screen=screen) and self.defeatIsForTarget():
                 self.mobRunStatus = "looting"
                 break
             elif time.time() - st - (paused_seconds() - pausedAtStart) > timeout:
@@ -419,6 +430,7 @@ class MobMixin:
         if mob == "rhinobeetle": mobName = "rhino beetle"
         self.set_task_status("bugrun", activity=mob, details=f"Attacking in {field.title()}")
         self.logger.webhook("","{}: {} ({})".format("Travelling" if walkPath is None else "Walking", mobName.title(),field.title()),"light blue")
+        self.mobRunTarget = mob
         self.mobRunStatus = "attacking"
         attackThread = threading.Thread(target=self.mobRunAttackingBackground)
         attackThread.daemon = True
