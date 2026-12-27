@@ -42,6 +42,10 @@ STUDS_PER_FLOWER = 3.908
 #sprinklers can't be placed within 8 tiles of each other unless placed middair. One more tile covers walking error
 MIN_SPRINKLER_GAP = 9
 
+#a death this soon after arriving means something was waiting there, and how long quests then avoid the field
+QUICK_DEATH_SECONDS = 60
+DEADLY_FIELD_SECONDS = 30*60
+
 #where to place each sprinkler so every one covers its own part of the field
 #the field is split into equal zones, one per sprinkler: 2 and 3 sprinklers are strips along the longer side, 4 is a square
 #fieldDimensions is the [length, width] from startLocationDimensions
@@ -100,6 +104,18 @@ class GatherMixin:
         finally:
             self.keyboard.keyUp("space")
         return True
+
+    #a mob that kills the player right after they arrive (a werewolf in Cactus) is still there on the next try,
+    #so quests leave that field alone for a while
+    def noteFieldDeath(self, field, gatherSeconds):
+        if gatherSeconds > QUICK_DEATH_SECONDS:
+            return
+        self.deadlyFields = {**getattr(self, "deadlyFields", {}), field: time.time() + DEADLY_FIELD_SECONDS}
+        self.logger.webhook("", f"Died soon after arriving: no quest gathering in {field.title()} for {DEADLY_FIELD_SECONDS//60} minutes", "orange")
+
+    def safeQuestFields(self):
+        deadly = getattr(self, "deadlyFields", {})
+        return {field: settings for field, settings in self.fieldSettings.items() if deadly.get(field, 0) <= time.time()}
 
     #place sprinklers by jumping up and down and placing them middair
     #fieldDimensions and startOffset (right, up tiles from the field center) spread sprinklers that place more than one
@@ -1012,6 +1028,7 @@ class GatherMixin:
                     self.clear_task_status()
                     stopGather()
                     self.logger.webhook("","Player died", "red","screen", ping_category="ping_character_deaths")
+                    self.noteFieldDeath(normalized_field, getGatherTime())
                     time.sleep(0.4)
                     self.reset()
                     return #already at the hive, so there is nothing to walk back from

@@ -687,8 +687,9 @@ def test_gather_notices_a_death_and_ends_at_the_hive():
     host = types.SimpleNamespace(
         died=False, logger=_FakeLogger(), clear_task_status=lambda: None,
         blueTextImageSearch=Mock(side_effect=[message, OSError("no screen"), message, None, message, message]),
+        noteFieldDeath=lambda field, seconds: events.append((field, seconds)),
         reset=lambda: events.append("reset"))
-    env = dict(self=host, gatherStopped=False, isGatherPaused=lambda: next(paused),
+    env = dict(self=host, gatherStopped=False, isGatherPaused=lambda: next(paused), normalized_field="cactus", getGatherTime=lambda: 14,
                time=types.SimpleNamespace(sleep=lambda seconds: None),
                stopGather=lambda: events.append("stop"), walked=lambda: events.append("walk"))
     exec(compile(module, "gather", "exec"), env)
@@ -697,7 +698,7 @@ def test_gather_notices_a_death_and_ends_at_the_hive():
     assert host.died is True
     assert [call.args for call in host.blueTextImageSearch.call_args_list] == [("died",)] * 6
     env["play"](host)
-    assert events == ["stop", "reset"]
+    assert events == ["stop", ("cactus", 14), "reset"]
 
 
 def test_death_watch_ends_with_the_gather():

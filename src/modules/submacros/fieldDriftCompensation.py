@@ -198,6 +198,48 @@ class fieldDriftCompensation():
         (x1, y1, x2, y2), _class_id, _confidence = max(matching or detections, key=lambda d: d[2])
         return ((x1 + x2) / 2.0) * scale_x, ((y1 + y2) / 2.0) * scale_y
 
+    # The sprinkler model rarely recognises the Basic Sprinkler (1 of 12 pictures in Cactus), but it is a dark, narrow, upright post,
+    # and bees are shorter and wider. imgSRC is the window below its top 100 pixels. Returns the post's center, or None.
+    @staticmethod
+    def getSprinklerPostInImage(imgSRC, scale=1.0):
+        px = lambda size: max(1, round(size * scale))
+        height, width = imgSRC.shape[:2]
+        left, top = int(width * 0.2), int(height * 0.14)
+        img = imgSRC[top:int(height * 0.82), left:int(width * 0.8)]
+        high = img.max(axis=2).astype(np.int16)
+        low = img.min(axis=2)
+        dark = ((high < 74) & (high - low < 40) & (img[..., 0].astype(np.int16) + 6 >= img[..., 2])).astype(np.uint8)
+        dark = cv2.morphologyEx(dark, cv2.MORPH_CLOSE, np.ones((px(11), 1), np.uint8))  # over the brown ring near its top
+        dark = cv2.morphologyEx(dark, cv2.MORPH_OPEN, np.ones((px(26), px(6)), np.uint8))
+        best, bestScore = None, 3
+        for x, y, w, h, _ in cv2.connectedComponentsWithStats(dark, connectivity=8)[2][1:]:
+            if not (px(6) <= w <= px(26) and px(34) <= h <= px(85)):
+                continue
+            # the ground on both sides has to be brighter, which rules out shadows and dark walls
+            gap, strip, rows = max(px(4), w // 3), px(10), slice(y + h // 4, y + h)
+            sides = (high[rows, max(0, x - gap - strip):max(0, x - gap)], high[rows, x + w + gap:x + w + gap + strip])
+            if not all(side.size for side in sides):
+                continue
+            inside = np.median(high[rows, x + w // 2 - 2:x + w // 2 + 3])
+            contrast = min((side > inside + 30).mean() for side in sides)
+            score = contrast * h / w
+            if contrast >= 0.75 and score > bestScore:
+                best, bestScore = (left + x + w / 2, top + y + h / 2), score
+        return best
+
+    def getSprinklerPostLocation(self):
+        retina = 2 if self.robloxWindow.isRetina else 1
+        location = self.getSprinklerPostInImage(
+            mssScreenshotNP(
+                self.robloxWindow.mx,
+                self.robloxWindow.my + 100,
+                self.robloxWindow.mw,
+                self.robloxWindow.mh - 100,
+            )[:, :, :3],
+            self.robloxWindow.mh * retina / 1080,
+        )
+        return location and (location[0] / retina, location[1] / retina + 100)
+
     def getSprinklerLocation(self):
         if self._sprinkler_model_failed:
             return self.getSaturatorLocation()
@@ -362,7 +404,9 @@ class fieldDriftCompensation():
         )
 
         use_sprinkler_model = bool(settings.get("use_sprinkler_model_for_drift_compensation", False))
-        if use_sprinkler_model and self._load_sprinkler_model():
+        if use_sprinkler_model and str(settings.get("sprinkler_type", "")).strip().lower() == "basic":
+            locator = self.getSprinklerPostLocation
+        elif use_sprinkler_model and self._load_sprinkler_model():
             locator = self.getSprinklerLocation
         else:
             locator = self.getSaturatorLocation
@@ -371,6 +415,12 @@ class fieldDriftCompensation():
         st = time.time()
         saturatorLocation = locator()
         timing = time.time()-st
+        # bees and tokens often pass in front of the post, so one empty picture says little
+        for _ in range(5 if locator == self.getSprinklerPostLocation else 0):
+            if saturatorLocation is not None or is_stopped():
+                break
+            time.sleep(0.05)
+            saturatorLocation = locator()
         # The fast version holds the keys while it waits for the next frame, so a low frame cap needs the slow one too.
         if locator == self.getSprinklerLocation:
             timing = max(timing, getattr(self._sprinkler_session, "interval", 0))

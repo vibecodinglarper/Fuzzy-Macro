@@ -1057,7 +1057,7 @@ def _run_macro(status, logQueue, updateGUI, run, skipTask, presence=None, discor
                 if giver not in completedQuestGivers():
                     turnedIn.discard(giver)
             pending = [obj for obj in gatherObjectives() if obj["id"] not in attempted]
-            selected = choose_quest_gather(pending, macro.setdat, macro.fieldSettings, currentField)
+            selected = choose_quest_gather(pending, macro.setdat, macro.safeQuestFields(), currentField)
             if selected is None:
                 break
             objective = selected["objective"]
