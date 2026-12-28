@@ -3,6 +3,7 @@ import sys
 import cv2
 import re
 import fuzzywuzzy.process
+from modules.misc import hotbar_limit
 from modules.misc.imageManipulation import average_hash
 import numpy as np
 from concurrent.futures import ThreadPoolExecutor
@@ -352,6 +353,10 @@ class QuestMixin:
         """One trip to a public Hive Hub server for every Jelly Bean row, using beans until each row is done."""
         rows = self.pendingJellyBeanRows()
         if not rows:
+            return
+        if not hotbar_limit.available(self.setdat, hotbar_slot_for(self.setdat, QUEST_ITEMS["jellybean"][0])):
+            for objective in rows:
+                self.questItemShort[objective["id"]] = time.time()
             return
         # Always public: a private server has nobody to share with.
         if not self.goToField("hive hub", usePrivateServer=False):
@@ -2384,8 +2389,14 @@ class QuestMixin:
             # One missed title read must not skip the bear for an hour, so read again
             # before treating the quest as absent.
             if normalQuest() is None:
-                self.questCards.pop(questGiver, None)
-                questObjective = self.findQuest(questGiver)
+                if self.questCards.get(questGiver, {}).get(True) is not None:
+                    # Keep the Beesmas quest just read: missing it now would leave it for an hour
+                    self.questCards[questGiver].pop(False, None)
+                    self.findQuest(questGiver, beesmas=False)
+                    questObjective = self.pendingQuestRows(questGiver)
+                else:
+                    self.questCards.pop(questGiver, None)
+                    questObjective = self.findQuest(questGiver)
                 if is_stopped(): return
             state_key = f"{questGiver.replace(' ', '_')}_quest_state"
             timing_key = f"{questGiver.replace(' ', '_')}_quest_cd"

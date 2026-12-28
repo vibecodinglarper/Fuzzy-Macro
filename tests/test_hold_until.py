@@ -13,7 +13,7 @@ def keys(monkeypatch):
     state = {"stopped": False, "paused": False}
     monkeypatch.setattr(kb.keys, "keyUp", lambda key, **_kw: sent.append(("up", key)))
     monkeypatch.setattr(kb, "_sendDown", lambda key, *_a: sent.append(("down", key)))
-    monkeypatch.setattr(kb, "_held", ["w"])
+    monkeypatch.setattr(kb, "_held", [kb._Hold("w")])
     monkeypatch.setattr(kb, "check_run_state", lambda: (state["stopped"], state["paused"]))
     monkeypatch.setattr(kb, "is_stopped", lambda: state["stopped"])
     monkeypatch.setattr(kb.virtual_display, "stalled", lambda: False)
