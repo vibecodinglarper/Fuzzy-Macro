@@ -103,6 +103,7 @@ def runPlan(monkeypatch, tmp_path):
         (tmp_path / "kick").unlink(missing_ok=True)
 
     appManager.closeApp.side_effect = closeRoblox
+    appManager.mainRobloxWindowWin.return_value = None  # Windows can't take a mock for a window and crashes
     for name, fake in {
         "modules.misc.appManager": appManager, "modules.misc.diagnostics": MagicMock(),
         "modules.reports.hourly": MagicMock(), "modules.reports.final": MagicMock(),
