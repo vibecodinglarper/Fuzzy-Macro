@@ -584,7 +584,7 @@ class CollectiblesMixin:
                 if is_stopped():
                     updateHourlyTime()
                     return
-                if not walkPath: # the walking route ends at the pad itself
+                if not walkPath: # the walking route ends at the pad itself, facing the same way
                     self.keyboard.walk("a",1.25, False)
                     self.keyboard.walk("s",1.5)
                     self.keyboard.walk("d",0.45)

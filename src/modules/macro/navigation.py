@@ -69,6 +69,23 @@ class NavigationMixin:
         print(f"walkMoves {key} {tiles}: view changed by {change:.1f}")
         return change > threshold
 
+    def climbLadder(self, key, first, other, tiles=3):
+        """Standing against a wall in the direction of key, feel along it for the ladder and go up tiles.
+
+        Walks add up small errors, and one tile beside a ladder the character just stands there. Looks a little to both
+        sides, first one way and then the other. Returns whether something gave way."""
+        away = {"w": "s", "s": "w", "a": "d", "d": "a"}[key]
+        for step in range(6):
+            if is_stopped():
+                return False
+            if step: # 1 tile one way, 2 back, 3 the first way again: each time one tile further out
+                self.keyboard.tileWalk(away, 1) # the ladder sticks out: along the wall itself its side is in the way
+                self.keyboard.tileWalk(first if step % 2 else other, step)
+                self.keyboard.tileWalk(key, 1.5)
+            if self.walkMoves(key, tiles, 25): # a swarm of bees alone reads up to 16, going up 40 to 60
+                return True
+        return False
+
     def faceDirection(self, field, dir):
         keys = fieldFaceNorthKeys[field]
         if dir == "south": #invert the keys
