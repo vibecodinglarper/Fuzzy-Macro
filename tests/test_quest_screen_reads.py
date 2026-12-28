@@ -17,18 +17,18 @@ def test_the_scan_reads_ahead_and_leaves_unstarted_screens_to_whoever_asks(monke
         return screen
 
     # the list ends after three screens
-    listEnd = SimpleNamespace(ended=True, moved=lambda screen: screen[0] != "end")
-    shots = iter([["top"], ["first"], ["second"], ["third"], ["end"]])
-    monkeypatch.setattr(quests, "ListEnd", lambda: listEnd)
-    monkeypatch.setattr(quests, "mssScreenshotPillowRGBA", lambda *args: next(shots))
+    scrolls = iter([(["second"], 50), (["third"], 50), (["third"], 0)])
+    monkeypatch.setattr(quests, "mssScreenshotPillowRGBA", lambda *args: ["first"])
     monkeypatch.setattr(quests, "sleep", lambda seconds: None)
     monkeypatch.setattr(quests, "is_stopped", lambda: False)
-    monkeypatch.setattr(quests.mouse, "scroll", lambda *args: started.wait(10) if reads else None)
-    monkeypatch.setattr(quests.ocr, "ocrRead", slowRead)
     engineLoads = []
     monkeypatch.setattr(quests.ocr, "loadOcrEngine", lambda: engineLoads.append(threading.get_ident()))
     macro = quests.QuestMixin()
     macro.robloxWindow = SimpleNamespace(mx=0, my=0, mw=800, mh=600)
+    macro.readQuestTitles = slowRead
+    macro._scrollQuestsToTop = lambda: True
+    macro.questScrollStep = lambda screen: 1
+    macro.scrollQuestList = lambda screen, notches: started.wait(10) and next(scrolls)
     macro.toggleInventory = lambda state: None
     macro.toggleQuest = macro.moveMouseToDefault = lambda: None
 
@@ -105,7 +105,7 @@ def dialogMacro(monkeypatch, screens, multi=1):
     monkeypatch.setattr(quests, "average_hash", lambda img: 0 if screens[0] else 100)
     monkeypatch.setattr(quests, "locateImageOnScreen", lambda *args, **kwargs: None)
     monkeypatch.setattr(quests, "is_stopped", lambda: False)
-    monkeypatch.setattr(quests, "time", SimpleNamespace(sleep=lambda seconds: None))
+    monkeypatch.setattr(quests, "time", SimpleNamespace(sleep=lambda seconds: None, time=lambda: 0.0))
     monkeypatch.setattr(quests.mouse, "moveTo", lambda x, y: position.__setitem__(0, (x, y)))
     monkeypatch.setattr(quests.mouse, "moveBy", lambda *args: None)
     monkeypatch.setattr(quests.mouse, "click", click)

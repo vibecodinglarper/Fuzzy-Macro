@@ -1,7 +1,8 @@
 from modules.screen.screenshot import mssScreenshotNP
 import modules.misc.settingsManager as settingsManager
-from modules.controls.keyboard import keyboard
-from modules.controls.sleep import InterruptRequested, is_stopped
+from modules.controls.keyboard import keyboard, _holdFor, _pausePoint
+from modules.controls.sleep import InterruptRequested, is_paused, is_stopped, wait_while_paused
+from modules.logging import terminal
 import numpy as np
 import cv2
 import time
@@ -91,7 +92,7 @@ class fieldDriftCompensation():
     def _warn_sprinkler_model(self, message):
         if self._sprinkler_warning_shown:
             return
-        print(f"[field drift compensation] {message}. Falling back to the current drift compensation method.")
+        terminal.warn(f"Field drift compensation: {message}. Falling back to the current drift compensation method.")
         self._sprinkler_warning_shown = True
 
     def _load_sprinkler_model(self):
@@ -195,7 +196,9 @@ class fieldDriftCompensation():
         scale_x = imgSRC.shape[1] / float(self._sprinkler_input_size)
         scale_y = imgSRC.shape[0] / float(self._sprinkler_input_size)
         matching = [d for d in detections if not target_label or self._sprinkler_label_map.get(d[1]) == target_label]
-        (x1, y1, x2, y2), _class_id, _confidence = max(matching or detections, key=lambda d: d[2])
+        if not matching:
+            return None
+        (x1, y1, x2, y2), _class_id, _confidence = max(matching, key=lambda d: d[2])
         return ((x1 + x2) / 2.0) * scale_x, ((y1 + y2) / 2.0) * scale_y
 
     # The sprinkler model rarely recognises the Basic Sprinkler (1 of 12 pictures in Cactus), but it is a dark, narrow, upright post,
@@ -269,9 +272,11 @@ class fieldDriftCompensation():
         return (x, y)
         
     def press(self, k,t):
+        if wait_while_paused():
+            return
         try:
             keyboard.keyDown(k, False)
-            time.sleep(t)
+            _holdFor(t)
         finally:
             keyboard.keyUp(k, False)
         
@@ -333,6 +338,8 @@ class fieldDriftCompensation():
             #move towards saturator
             if x >= winLeft and x <= winRight and y >= winUp and y <= winDown: 
                 return
+            if wait_while_paused():
+                return
             try:
                 if x < winLeft:
                     keyboard.keyDown("a", False)
@@ -349,6 +356,8 @@ class fieldDriftCompensation():
 
                 deadline = time.monotonic() + max_seconds
                 while hmove or vmove:
+                    if is_paused():
+                        deadline += _pausePoint()
                     if is_stopped():
                         return
                     #check if reached saturator
@@ -363,7 +372,7 @@ class fieldDriftCompensation():
                     time.sleep(0.02)
                     #taking too long, just give up
                     if time.monotonic() >= deadline:
-                        print("give up")
+                        terminal.warn("Gave up lining up with the sprinkler")
                         keyboard.releaseMovement()
                         break
                     saturatorLocation = locator()
@@ -379,6 +388,9 @@ class fieldDriftCompensation():
                                 return
                             saturatorLocation = locator()
                             if saturatorLocation:
+                                deadline += _pausePoint() #no key is held here, so this only waits out a pause
+                                if is_stopped():
+                                    return
                                 #move towards saturator
                                 if hmove:
                                     keyboard.keyDown(hmove)

@@ -3,7 +3,9 @@ import threading
 import modules.misc.settingsManager as settingsManager
 import modules.screen.ocr as ocr
 from modules.controls.sleep import InterruptRequested, is_stopped, pause_aware_time as time
+from modules.logging import terminal
 from modules.macro.game_data import startLocationDimensions
+from modules.misc.settings_defaults import hotbar_slot_for
 
 
 # The "(from <field>)" note on a loot line names where the item came from, never a
@@ -69,7 +71,7 @@ class AFBMixin:
             time.sleep(0.1)
         data = data or {}
         if not name in data:
-            print(f"could not find timing for {name}, setting a new one")
+            terminal.debug(f"No saved time for {name} yet, starting a new one")
             self.saveAFB(name)
             return time.time()
         return data[name]
@@ -77,7 +79,7 @@ class AFBMixin:
     def hasAFBRespawned(self, name, cooldown, applyMobRespawnBonus = False, timing = None):
         if timing is None: timing = self.getAFBtiming(name)
         if not isinstance(timing, float) and not isinstance(timing, int):
-            print(f"Timing is not a valid number? {timing}")
+            terminal.warn(f"The saved time for {name} is not a number: {timing}")
             timing = 0 #treat a corrupted entry as never done
         return self.hasRespawned(name, cooldown, applyMobRespawnBonus, timing)
 
@@ -171,7 +173,7 @@ class AFBMixin:
             time.sleep(0.5)
             if is_stopped():
                 return False
-            self.keyboard.press(str(glitterslot))
+            self.pressHotbarSlot(glitterslot)
 
         if is_stopped():
             return False
@@ -362,8 +364,8 @@ class AFBMixin:
         rebuff = self.setdat["AFB_rebuff"]
         dice = self.setdat["AFB_dice"]
         glitter = self.setdat["AFB_glitter"]
-        diceslot = self.setdat["AFB_slotD"]
-        glitterslot = self.setdat["AFB_slotG"]
+        diceslot = self.setdat["AFB_slotD"] or hotbar_slot_for(self.setdat, dice)
+        glitterslot = self.setdat["AFB_slotG"] or hotbar_slot_for(self.setdat, "glitter")
         if not glitter:
             self.AFBglitter = False
             self.cAFBglitter = False
@@ -450,7 +452,7 @@ class AFBMixin:
                                 if is_stopped():
                                     return failedExit()
                         else:
-                            self.keyboard.press(str(diceslot))
+                            self.pressHotbarSlot(diceslot)
 
                         deadline = time.monotonic() + 15
                         while True:
@@ -467,12 +469,15 @@ class AFBMixin:
                                 if diceslot == 0:
                                     self.toggleInventory("close")
                                 self.saveAFB("AFB_dice_cd")
+                                if glitter:
+                                    # Otherwise the Glitter still counts as due, and AFB is called after every task.
+                                    self.saveAFB("AFB_glitter_cd")
                                 self.AFBglitter = False
                                 return failedExit()
                             time.sleep(0.05)
 
                         for _ in range(8):
-                            bluetexts += ocr.readBlueText() + "\n"
+                            bluetexts += ocr.readBlueText(self.robloxWindow) + "\n"
 
                         if is_stopped():
                             return failedExit()

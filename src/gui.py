@@ -20,6 +20,7 @@ import modules.misc.diagnostics as diagnostics
 import modules.misc.modelManager as modelManager
 import modules.misc.appBrowser as appBrowser
 import modules.screen.mini_window as mini_window
+from modules.controls.hotbar_input import HotbarInput, press_options
 import modules.controls.mouse as mouseControl
 import subprocess
 import sys
@@ -32,9 +33,11 @@ from modules.submacros.alarms import AlarmClock
 from modules.submacros.autoGiftedBasicBee import AutoGiftedBasicBeeRunner
 from modules.submacros.ssaRoller import SsaRollerRunner
 import modules.controls.keyboard as keyboardModule
+from modules.reports import pattern_trips
 from modules.reports.buffs import BuffDetector, normalizeHotbarBuffConditions
 from modules.screen.robloxWindow import RobloxWindowBounds
 import modules.logging.log as logModule
+from modules.logging import app_log, terminal, terminal_log
 from modules.submacros import tadAltSync
 
 # eel parses every matching file for eel.expose() at launch. Only these scripts expose
@@ -116,6 +119,7 @@ def _refresh_tool_logger_settings():
     _tool_logger.routeSettings = logModule.build_route_settings(settings)
     _tool_logger.sendScreenshots = settings.get("send_screenshot", True)
     _tool_logger.discordUserID = settings.get("discord_user_id", "")
+    _tool_logger.webhookTimeFormat = settings.get("webhook_time_format", 24)
     _tool_logger.pingSettings = {
         key: value for key, value in settings.items() if str(key).startswith("ping_")
     }
@@ -374,6 +378,9 @@ class HotbarBuffRunner:
         self._thread = None
         self._status = self._fresh_status()
         # When the tool started, for the slots' start delays, and when it was paused, if it is.
+        self._presses = {}
+        self._waiting_buffs = set()
+        self.input = HotbarInput()
         self._started_at = 0.0
         self._paused_at = None
 
@@ -404,7 +411,28 @@ class HotbarBuffRunner:
 
     def get_status(self):
         with self._lock:
-            return dict(self._status)
+            status = dict(self._status)
+            if not status["running"]:
+                return status
+            started = self._started_at
+            presses = self._presses.copy()
+            waiting = self._waiting_buffs.copy()
+            now = self._paused_at or time.time()
+        timings = self._load_timings()
+        settings = settingsManager.loadAllSettings()
+        status["slots"] = []
+        for slot in range(1, 8):
+            prefix = f"hotbar_buff_tool_slot{slot}_"
+            if not settings.get(prefix + "enabled"):
+                continue
+            due = max(started + self._slot_delay_seconds(settings, slot),
+                      timings[slot] + self._slot_interval_seconds(settings, slot))
+            status["slots"].append({
+                "slot": slot, "item": settings.get(prefix + "item", "none"),
+                "remaining": max(0, due - now), "buffs": slot in waiting,
+                "presses": presses.get(slot, 0),
+            })
+        return status
 
     def is_active(self):
         with self._lock:
@@ -441,6 +469,8 @@ class HotbarBuffRunner:
             if self._thread and self._thread.is_alive():
                 return {"ok": False, "message": "The tool is still stopping. Try again in a moment."}
             self._stop_event.clear()
+            self._presses.clear()
+            self._waiting_buffs.clear()
             self._started_at = time.time()
             self._paused_at = None
             self._status = self._fresh_status()
@@ -493,7 +523,10 @@ class HotbarBuffRunner:
         except Exception:
             timings = {}
         for slot in range(1, 8):
-            timings.setdefault(slot, 0)
+            try:
+                timings[slot] = float(timings.get(slot) or 0)
+            except (TypeError, ValueError, OverflowError):
+                timings[slot] = 0
         return timings
 
     def _save_timings(self, timings):
@@ -517,6 +550,13 @@ class HotbarBuffRunner:
         except Exception:
             return 0.0
 
+    def _macro_started(self):
+        # Discord starts the macro without asking the app, so the tool has to give way itself
+        return run is not None and run.value in (1, 2, 6)
+
+    def _can_press(self):
+        return not self._macro_started() and not self.input.waiting_for() and not self._stop_event.is_set() and self._paused_at is None
+
     def _buff_conditions_met(self, conditions):
         if self._buff_detector is None:
             self._buff_detector = BuffDetector(RobloxWindowBounds())
@@ -527,9 +567,17 @@ class HotbarBuffRunner:
         self._buff_detector = None
         try:
             while not self._stop_event.is_set():
+                if self._macro_started():
+                    self._update_status(running=False, state="finished", message="Hotbar buff tool stopped because the macro started.")
+                    break
                 if self._paused_at is not None:
                     if self._stop_event.wait(0.2):
                         break
+                    continue
+                reason = self.input.waiting_for()
+                if reason:
+                    self._update_status(state="running", message=reason)
+                    self._stop_event.wait(0.25)
                     continue
                 settings = settingsManager.loadAllSettings()
                 timings = self._load_timings()
@@ -551,22 +599,34 @@ class HotbarBuffRunner:
                         continue
                     conditions = normalizeHotbarBuffConditions(settings.get(f"hotbar_buff_tool_slot{slot}_buff_conditions"))
                     if conditions and not self._buff_conditions_met(conditions):
+                        with self._lock:
+                            self._waiting_buffs.add(slot)
                         waiting_for_buffs.append(slot)
                         continue
                     if self._stop_event.is_set() or self._paused_at is not None:
                         break # stopped or paused while reading the buff bar: press nothing and leave the timer alone
 
-                    for _ in range(2):
+                    with self._lock:
+                        self._waiting_buffs.discard(slot)
+                    count, gap = press_options(settings, slot)
+                    pressed_at = None
+                    for index in range(count):
                         if self._stop_event.is_set() or self._paused_at is not None:
                             break
-                        keyboardModule.keyboard.pagPress(str(slot))
-                        if self._stop_event.wait(0.4):
+                        if not keyboardModule.keyboard.pagPress(str(slot), allowed=self._can_press):
+                            break
+                        with self._lock:
+                            self._presses[slot] = self._presses.get(slot, 0) + 1
+                        pressed_at = time.time()
+                        if index + 1 < count and self._stop_event.wait(gap):
                             break
 
+                    if pressed_at is None:
+                        break
                     # reload under the lock so a pause that was resumed meanwhile keeps its shift
                     with self._lock:
                         timings = self._load_timings()
-                        timings[slot] = self._paused_at if self._paused_at is not None else time.time()
+                        timings[slot] = pressed_at
                         self._save_timings(timings)
                     used_slot = slot
                     self._update_status(
@@ -611,6 +671,10 @@ class HotbarBuffRunner:
 
 
 _hotbar_buff_runner = HotbarBuffRunner()
+
+
+def hotbarChatKey(name):
+    _hotbar_buff_runner.input.key(name)
 
 
 def configureToolRuntime(logger=None, status=None, presence=None, ssa_command=None):
@@ -803,6 +867,17 @@ def getPatterns():
 
 
 @eel.expose
+def getPatternResults(field):
+    """Honey per minute of every pattern compared in the field, best first."""
+    return pattern_trips.results(field)
+
+
+@eel.expose
+def clearPatternResults(field):
+    pattern_trips.clear(field)
+
+
+@eel.expose
 def getDefaultPatterns():
     """Return installed patterns that are also shipped in defaults/patterns."""
     defaults_dir = os.path.join(settingsManager.getProjectRoot(), "settings", "defaults", "patterns")
@@ -982,10 +1057,10 @@ def getPlanterForecast():
     now = time.time()
     try:
         held = planterClock.heldSeconds()
-        planters = [(name, field, due + held - now, gain)
-                    for name, field, due, gain in planterPlan.placedPlanters(settingsManager.loadSettings())]
+        planters = [(name, field, due + held - now, gain) for name, field, due, gain in
+                    planterPlan.placedPlanters(settingsManager.loadSettings(), projectGrowth=True)]
     except Exception as error:
-        print(f"Could not forecast nectar: {error}")
+        terminal.warn(f"Could not forecast nectar: {error}")
         planters = []
     current, steps = planterPlan.forecast(reading, planters, now)
     return {"readAgo": now - reading["time"], "now": current, "steps": steps}
@@ -1047,7 +1122,7 @@ def resetManualPlanterTimer(index):
         
         return True
     except Exception as e:
-        print(f"Error resetting manual planter {index}: {e}")
+        terminal.warn(f"Error resetting manual planter {index}: {e}")
         return False
 
 @eel.expose
@@ -1075,7 +1150,7 @@ def resetAutoPlanterTimer(index):
 
         return True
     except Exception as e:
-        print(f"Error resetting auto planter {index}: {e}")
+        terminal.warn(f"Error resetting auto planter {index}: {e}")
         return False
     
 @eel.expose
@@ -1153,10 +1228,10 @@ def resetFieldToDefault(field_name, entry_index=None):
                 settingsManager.resetGatherEntry(entry_index, field_name, default_settings)
             return True
         else:
-            print(f"Warning: Field '{field_name}' not found in default settings")
+            terminal.info(f"Field '{field_name}' not found in default settings")
             return False
     except Exception as e:
-        print(f"Error resetting field to default: {e}")
+        terminal.warn(f"Error resetting field to default: {e}")
         return False
 
 @eel.expose
@@ -1165,7 +1240,7 @@ def exportFieldSettings(field_name, entry_index=None):
     try:
         return settingsManager.exportFieldSettings(field_name, entry_index)
     except Exception as e:
-        print(f"Error exporting field settings: {e}")
+        terminal.warn(f"Error exporting field settings: {e}")
         return None
 
 
@@ -1263,7 +1338,7 @@ def startDiagnostics(minutes, capture):
     try:
         diagnostics.start(minutes, capture)
     except Exception as e:
-        print(f"Could not start performance diagnostics: {e}")
+        terminal.warn(f"Could not start performance diagnostics: {e}")
     return diagnostics.status()
 
 @eel.expose
@@ -1286,7 +1361,7 @@ def importFieldSettings(field_name, json_settings, entry_index=None):
     try:
         return settingsManager.importFieldSettings(field_name, json_settings, entry_index)
     except Exception as e:
-        print(f"Error importing field settings: {e}")
+        terminal.warn(f"Error importing field settings: {e}")
         return False
 
 @eel.expose
@@ -1378,7 +1453,7 @@ def _download_missing_models_worker(model_names):
                 "skipped": skipped,
             }
     except Exception as exc:
-        print(f"[models] Could not download missing models: {exc}")
+        terminal.warn(f"Could not download missing models: {exc}", "models")
         _model_download_result = {"ok": False, "message": f"Could not download models: {exc}"}
     finally:
         _model_download_running = False
@@ -1412,7 +1487,7 @@ def downloadMissingModels(model_names=None):
     except RuntimeError as exc:
         _model_download_running = False
         _model_download_lock.release()
-        print(f"[models] Could not start model download: {exc}")
+        terminal.warn(f"Could not start model download: {exc}", "models")
         return {"ok": False, "message": f"Could not start model download: {exc}"}
     return {"ok": True, "started": True, "message": "Model download started."}
   
@@ -1422,7 +1497,7 @@ def exportPlanterSettings():
     try:
         return settingsManager.exportPlanterSettings()
     except Exception as e:
-        print(f"Error exporting planter settings: {e}")
+        terminal.warn(f"Error exporting planter settings: {e}")
         return None
 
 @eel.expose
@@ -1431,7 +1506,7 @@ def importPlanterSettings(json_settings):
     try:
         return settingsManager.importPlanterSettings(json_settings)
     except Exception as e:
-        print(f"Error importing planter settings: {e}")
+        terminal.warn(f"Error importing planter settings: {e}")
         return False
         
 @eel.expose
@@ -1661,19 +1736,14 @@ def checkForUpdates():
         # The GitHub request blocks, so run it on a worker; on eel's loop it froze the window until GitHub answered.
         return gevent.get_hub().threadpool.apply(updateModule.check_for_updates_silent, (update_channel,))
     except Exception as e:
-        print(f"Error checking for updates: {e}")
+        terminal.warn(f"Error checking for updates: {e}")
         return None
 
 @eel.expose
-def getBeesmasOnline():
-    """True or False from the online Beesmas check, or None when it couldn't be read"""
-    from modules.macro.events import readBeesmasFile
-    try:
-        # on a worker for the same reason as checkForUpdates
-        return gevent.get_hub().threadpool.apply(readBeesmasFile) == "true"
-    except Exception as e:
-        print(f"Could not check whether Beesmas is on: {e}")
-        return None
+def getBeesmasOn():
+    """Whether this version ships with Beesmas on"""
+    from modules.macro.game_data import BEESMAS_ON
+    return BEESMAS_ON
 
 @eel.expose
 def disableAutoUpdateCheck():
@@ -1682,7 +1752,7 @@ def disableAutoUpdateCheck():
         settingsManager.saveGeneralSetting("auto_update_check_disabled", True)
         return True
     except Exception as e:
-        print(f"Error disabling auto update check: {e}")
+        terminal.warn(f"Error disabling auto update check: {e}")
         return False
 
 @eel.expose
@@ -1701,6 +1771,8 @@ eel.expose(settingsManager.saveField)
 eel.expose(settingsManager.loadGatherEntry)
 eel.expose(settingsManager.saveGatherEntry)
 eel.expose(settingsManager.setGatherEntryField)
+eel.expose(settingsManager.addGatherEntry)
+eel.expose(settingsManager.removeGatherEntry)
 eel.expose(settingsManager.loadSettings)
 eel.expose(settingsManager.loadAllSettings)
 eel.expose(settingsManager.applyMacroProfileChange)
@@ -1802,8 +1874,19 @@ def getRecentLogs():
     return _recent_logs[:]
 
 @eel.expose
+def exportLogs():
+    """Everything the terminal has shown since the app opened or the logs were cleared, as text"""
+    # on a worker for the same reason as checkForUpdates
+    text = gevent.get_hub().threadpool.apply(terminal_log.read)
+    if text.startswith(terminal_log.MISSING):
+        app_log.tell("Export", f"{terminal_log.MISSING}, because it could not be saved. The disk may be full.", "orange")
+    return text
+
+@eel.expose
 def clearRecentLogs():
     global _recent_logs
+    if gevent.get_hub().threadpool.apply(terminal_log.clear):
+        terminal.startup(settingsManager.getMacroVersion())  # support needs it in every export
     try:
         # If it's a multiprocessing.Manager.list, we use del or clear()
         if hasattr(_recent_logs, 'clear'):
@@ -1811,7 +1894,7 @@ def clearRecentLogs():
         else:
             del _recent_logs[:]
     except Exception as e:
-        print(f"Error clearing logs: {e}")
+        terminal.warn(f"Error clearing logs: {e}")
         # Fallback to re-initializing if clear fails
         _recent_logs = []
 
@@ -1879,7 +1962,7 @@ def openFullWindow():
     try:
         if not browser:
             raise OSError("no app browser")
-        subprocess.Popen(appBrowser.command(browser, start_url))
+        subprocess.Popen(appBrowser.command(browser, start_url), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError:
         webbrowser.open(start_url, new=2)
 
@@ -1938,7 +2021,7 @@ def launch():
             raise EnvironmentError("no browser found")
         eel.start('index.html', mode="custom", block=False, port=port, cmdline_args=appBrowser.command(browser, start_url))
     except EnvironmentError:
-        print("No Chromium-based browser (Chrome, Ardia, Brave, Edge...) could be started. Opening in default browser...")
+        terminal.warn("No Chromium-based browser (Chrome, Ardia, Brave, Edge...) could be started. Opening in default browser...")
         openInDefaultBrowser()
 
 

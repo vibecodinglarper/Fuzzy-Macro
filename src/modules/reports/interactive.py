@@ -12,6 +12,7 @@ import threading
 import time
 from datetime import datetime
 
+from modules.logging import terminal
 from modules.misc import settingsManager
 from modules.reports.buffs import (BUFF_LABELS, BUFF_RENDER_CONFIG, DEFAULT_UPTIME_BUFFS, expandUptimeBuffDataKeys,
                                    normalizeUptimeBuffSelection, uptimeChartMax)
@@ -50,7 +51,7 @@ def _loadSettings():
     try:
         return settingsManager.loadAllSettings()
     except Exception as error:
-        print(f"Interactive report could not load settings: {error}")
+        terminal.warn(f"Interactive report could not load settings: {error}")
         return {}
 
 
@@ -177,13 +178,15 @@ def _hourly(report, savedAt, selection):
     rawHoney = stats.get("honey_per_min") or []
     startHoney = _number(stats.get("start_honey", 0))
     honey, spent = _honeySeries(rawHoney, next((v for v in rawHoney if v), 0) or startHoney)
-    honeyValues, honeyT0 = _tail(honey, minuteEnd, HONEY_STEP)
+    # the list can start with the last reading of the hour before, a minute early, so its gain is counted
+    honeyValues, honeyT0 = _tail(honey, minuteEnd + HONEY_STEP, HONEY_STEP)
+    honeyT0 -= HONEY_STEP
     backpack, backpackT0 = _tail(stats.get("backpack_per_min") or [], minuteEnd, HONEY_STEP)
 
     lastSlot = min(599, int(elapsed // UPTIME_STEP))
     uptime = report.uptimeBuffsValues or {}
     gather = (report.buffGatherIntervals or [])[:lastSlot + 1]
-    floor = min([t for t, v in ((honeyT0, honeyValues), (backpackT0, backpack)) if v] or [0])
+    floor = max(0, min([t for t, v in ((honeyT0, honeyValues), (backpackT0, backpack)) if v] or [0]))
     buffs = _buffGrid(selection, lambda k: (uptime.get(k) or [])[:lastSlot + 1], gather,
                       lastSlot * UPTIME_STEP, UPTIME_STEP, floor=floor)
 
@@ -279,10 +282,8 @@ def buildReportPayload(setdat=None):
                     "session": _finish("session", session, session),
                 }
                 payload["hasData"] = bool(report.hourlyReportStats.get("honey_per_min") or session["honey"]["total"])
-            except Exception as error:
-                import traceback
-                traceback.print_exc()
-                print(f"Interactive report could not read the saved data: {error}")
+            except Exception:
+                terminal.exception("Interactive report could not read the saved data")
         _cache = (time.monotonic(), payload)
         return payload
 
@@ -369,15 +370,15 @@ def archiveSession(report, setdat=None):
         entry["end"] = savedAt
         _saveEntry("session", entry)
     except Exception as error:
-        print(f"Could not save the session to the report history: {error}")
+        terminal.warn(f"Could not save the session to the report history: {error}")
 
 
-def archiveHour(report, setdat=None):
-    """Keep the hour that just ended; call at the top of the hour before the hourly stats reset."""
+def archiveHour(report, setdat=None, hourStart=None):
+    """Keep the hour that just ended, or the one from hourStart; call before the hourly stats reset."""
     try:
         setdat = setdat if isinstance(setdat, dict) else _loadSettings()
         selection = _selectionFor(setdat)
-        hourEnd = datetime.fromtimestamp(time.time()).replace(minute=0, second=0, microsecond=0).timestamp()
+        hourEnd = hourStart + 3600 if hourStart else datetime.fromtimestamp(time.time()).replace(minute=0, second=0, microsecond=0).timestamp()
         hourly = _hourly(report, hourEnd - 1, selection)
         if len(hourly["honey"]["total"]) < 2:
             return
@@ -385,7 +386,7 @@ def archiveHour(report, setdat=None):
         entry["end"] = hourEnd
         _saveEntry("hourly", entry)
     except Exception as error:
-        print(f"Could not save the hour to the report history: {error}")
+        terminal.warn(f"Could not save the hour to the report history: {error}")
 
 
 def listHistory():

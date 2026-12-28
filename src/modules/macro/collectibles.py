@@ -9,11 +9,12 @@ from datetime import timedelta
 import modules.controls.mouse as mouse
 import modules.misc.settingsManager as settingsManager
 from modules.gather_session import gather_entries
-from modules.misc.settings_defaults import glitter_slot, glitter_slot_label
+from modules.misc.settings_defaults import glitter_slot, glitter_slot_label, hotbar_slot_for
 from modules.submacros import patternSync
 from modules.submacros.tadAltSync import GO_TO, GO_TO_END, REVERT_DISLIKED, REVERT_UNSEEN, STAY_IN, STAY_IN_END, broadcast_to_field_alts
 import modules.screen.ocr as ocr
 from modules.controls.sleep import InterruptRequested, is_stopped, pause_aware_time as time, paused_seconds, sleep
+from modules.logging import terminal
 from modules.macro.game_data import (
     BEESMAS_COLLECTS,
     blenderItems,
@@ -206,6 +207,8 @@ class CollectiblesMixin:
         except Exception:
             itemImg = None
 
+        # Part of "star jelly", or its picture, could pick another offering for a quest
+        wholeName = questDonation and item == "star jelly"
         foundItem = False
         selectorCenterX = self.robloxWindow.mx + math.floor(0.515 * self.robloxWindow.mw)
         selectorCenterY = self.robloxWindow.my + math.floor(0.535 * self.robloxWindow.mh)
@@ -223,21 +226,25 @@ class CollectiblesMixin:
             selectedItemText = readSelectedShrineItem(nameX, nameY, nameW, nameH)
             knownNames = [normalizeShrineItemName(known) for known in windShrineDonationItems]
             # "treat" is not the selected item when the shrine shows "star treat".
-            if len(selectedItemText) >= 3 and any(
+            if selectedItemText in itemAliases or not wholeName and len(selectedItemText) >= 3 and any(
                 (alias in selectedItemText or selectedItemText in alias)
                 and not any(alias in known and known != alias and known in selectedItemText for known in knownNames)
                 for alias in itemAliases
             ):
                 foundItem = True
                 break
-            if itemImg is not None:
+            if itemImg is not None and not wholeName:
                 itemMatch = locateImageOnScreen(itemImg, searchX, searchY, searchW, searchH, 0.62)
                 if itemMatch and itemMatch[0] > 0.62:
                     foundItem = True
                     break
+            if is_stopped():
+                return None
             mouse.moveTo(nextX, nextY)
             mouse.click()
             time.sleep(0.15)
+        if is_stopped():
+            return None
 
         if not foundItem:
             self.logger.webhook("", f"Wind Shrine offering failed: could not find {item.title()} in shrine selector", "red", "screen")
@@ -251,6 +258,9 @@ class CollectiblesMixin:
                 self.keyboard.press("e")
             if questDonation:
                 self.questItemShort[questDonation["id"]] = time.time()
+            else:
+                self.saveTiming("wind_shrine", remaining=30*60) # or every pass goes back for an item that has run out
+                self.collectBackedOff = "wind_shrine"
             return None
 
         addX = selectorCenterX + shrineScaleX(157)
@@ -300,7 +310,7 @@ class CollectiblesMixin:
                 if self.run is not None and self.run.value == 0:
                     return
                 try:
-                    self.useGlitterFromSlot(glitterSlot)
+                    usedSlot = self.useGlitterFromSlot(glitterSlot)
                     break
                 except RuntimeError as error:
                     if is_stopped():
@@ -309,7 +319,7 @@ class CollectiblesMixin:
                         self.logger.webhook("", f"Could not extend field booster: {error}", "red")
                         return
                     time.sleep(7)
-            self.logger.webhook("", f"Used Glitter from {glitter_slot_label(glitterSlot)}; extending field booster", "bright green")
+            self.logger.webhook("", f"Used Glitter from {glitter_slot_label(usedSlot)}; extending field booster", "bright green")
             if self.mainBoost:
                 self.mainBoost = (self.mainBoost[0], time.time())
                 broadcast_to_field_alts(self.setdat, f"{STAY_IN}{self.mainBoost[0]}{STAY_IN_END}")
@@ -317,13 +327,15 @@ class CollectiblesMixin:
         threading.Thread(target=useGlitter, name="field-booster-glitter-extension", daemon=True).start()
 
     def useGlitterFromSlot(self, slot):
-        """Use a Glitter hotbar slot, or locate Glitter in the inventory for slot 0.
-        Raises RuntimeError if Glitter isn't in the inventory."""
-        if int(slot) == 0:
+        """Use a Glitter hotbar slot. For slot 0, use the slot Glitter is set in, else the inventory.
+        Returns the slot used, 0 for the inventory. Raises RuntimeError if Glitter wasn't used."""
+        slot = int(slot) or hotbar_slot_for(self.setdat, "glitter")
+        if slot == 0:
             if not self.useItemInInventory("glitter"):
                 raise RuntimeError("Glitter could not be used from the inventory")
-        else:
-            self.keyboard.press(str(slot))
+        elif not self.pressHotbarSlot(slot):
+            raise RuntimeError("the macro was stopped")
+        return slot
 
 
     def antChallenge(self):
@@ -340,6 +352,9 @@ class CollectiblesMixin:
         # If the red box (where E would be) says 'need', fetch a free ant pass
         beside_text = self.getTextBesideE() or ""
         if "need" in beside_text.lower():
+            if not self.setdat.get("ant_pass_dispenser"):
+                self.logger.webhook("", "No Ant Pass and the free dispenser is off", "orange", "screen")
+                return False
             self.logger.webhook("", "No ant passes detected — fetching free ant pass","dark brown")
             try:
                 self.reset(convert=False)
@@ -537,7 +552,9 @@ class CollectiblesMixin:
         walkPath = None
         if self.setdat.get("walk_to_fields", False) and os.path.isfile(f"../paths/collect/walk/{objective}.py"):
             walkPath = f"collect/walk/{objective}"
-        for i in range(3):
+        # A Coconut Dispenser that has not been reached since it was backed off gets one try, not three.
+        tries = 1 if getattr(self, "unreachedDispenser", None) == objective else 3
+        for i in range(tries):
             if is_stopped():
                 updateHourlyTime()
                 return
@@ -638,14 +655,17 @@ class CollectiblesMixin:
                 updateHourlyTime()
                 return
             reached = self.isBesideE(objectiveData[0])
-            if objectiveData[1] is not None:
-                for _ in range(6):
-                    if reached: break
-                    if is_stopped():
-                        updateHourlyTime()
-                        return
-                    self.keyboard.walk(objectiveData[1], 0.2)
-                    reached = self.isBesideE(objectiveData[0])
+            steps = [] if objectiveData[1] is None else [objectiveData[1]] * 6
+            # A long glide lands between the Stockings circle and the fireplace, and the steps left pass behind
+            # the circle. Step back level with it and return across it. From against the fireplace that takes two steps.
+            if objective == "stockings": steps += ["s", "s"] + ["d"] * 6
+            for key in steps:
+                if reached: break
+                if is_stopped():
+                    updateHourlyTime()
+                    return
+                self.keyboard.walk(key, 0.2)
+                reached = self.isBesideE(objectiveData[0])
             if reached: break
             self.logger.webhook("", f"Failed to reach {displayName}", "orange", "screen")
             if objective == "buy_ant_pass":
@@ -653,7 +673,7 @@ class CollectiblesMixin:
             # The wreath is claimed with a full backpack, which the first reset already loses. Don't go again;
             # the caller resets.
             if objective == "wreath": break
-            if i != 2: self.reset(convert=False)
+            if i != tries - 1: self.reset(convert=False)
         
         if not reached:
             # The Coconut Crab stays until it is beaten and kills whoever walks past, so trying again right away fails too.
@@ -661,6 +681,7 @@ class CollectiblesMixin:
                 self.logger.webhook("", "The Coconut Crab may be in the way; leaving it for at least an hour", "orange")
                 self.saveTiming(objective, remaining=60*60)
                 self.collectBackedOff = objective
+                self.unreachedDispenser = objective
             elif objective == "wreath" and not is_stopped():
                 self.saveTiming(objective) # or the next full backpack goes straight back
                 self.collectBackedOff = objective
@@ -668,6 +689,8 @@ class CollectiblesMixin:
             return
         # Only a trip that arrives clears this: a Reset runs collect again within the same task, and that try can fail too.
         self.collectBackedOff = None
+        if getattr(self, "unreachedDispenser", None) == objective:
+            self.unreachedDispenser = None
         # A locked Beesmas item shows a message where the prompt goes, naming the item but with no E key.
         # A cooldown has no E key either, and is read off its timer below.
         # The Gummy Beacon's messages are told apart below.
@@ -764,11 +787,12 @@ class CollectiblesMixin:
                 if completed:
                     self.logger.webhook("", f"Completed: {displayName}", "bright green", "blue")
             elif objective in fieldBoosterData:
+                claimedAt = time.time()
                 sleep(3)
                 bluetexts = ""
                 #get the blue texts 4 times to avoid missing the field
                 for _ in range(4):
-                    bluetexts += ocr.readBlueText().lower() + "\n"
+                    bluetexts += ocr.readBlueText(self.robloxWindow).lower() + "\n"
                 # Reuse AFB parsing logic to robustly detect boosted field names, but only let it
                 # match fields this booster can boost so another field name in the feed can't win.
                 candidateFields = fieldBoosterCandidateFields.get(objective, list(startLocationDimensions.keys()))
@@ -796,6 +820,7 @@ class CollectiblesMixin:
                         kwargs={
                             "extend_with_glitter": False if extendFieldBooster else None,
                             "extension_duration": 15 * 60 if extendFieldBooster else 0,
+                            "claimed_at": claimedAt,
                         },
                         name="tad-alt-sync-boost",
                         daemon=True,
@@ -994,14 +1019,14 @@ class CollectiblesMixin:
         res = locateImageInScreen(doneImg, screen, 0.75)
         collected = bool(res)
         if res:
-            print("done")
+            terminal.info("Blender: crafting is done")
             clickOnBlenderElement(*res[1])
             screen = captureRegionBGR(x, y, 560, 480)
 
         cancelImg = self.adjustImage("images/menu", "blendercancel")
         res = locateImageInScreen(cancelImg, screen, 0.75)
         if res:
-            print("cancel")
+            terminal.info("Blender: cancelling the current craft")
             clickOnBlenderElement(*res[1])
             screen = captureRegionBGR(x, y, 560, 480)
 

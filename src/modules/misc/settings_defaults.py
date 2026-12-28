@@ -15,6 +15,9 @@ DEFAULT_PROFILE_SETTINGS = {'fields_enabled': [True, False, False, False, False]
  'fields': ['pine tree', 'sunflower', 'dandelion', 'pine tree', 'sunflower'],
  # each gather-list entry's own field settings, by index. Filled from the field settings when an entry is added
  'fields_settings': [],
+ # the settings each entry had in the other fields it was set to, by index and then field name.
+ # {} marks a field whose settings were edited and are still in fields_settings
+ 'fields_remembered': [],
  'wealth_clock': False,
  'honey_dispenser': False,
  'blueberry_dispenser': False,
@@ -42,6 +45,9 @@ DEFAULT_PROFILE_SETTINGS = {'fields_enabled': [True, False, False, False, False]
  'quest_use_extracts': False,
  'quest_donate_wind_shrine': False,
  'quest_give_items': False,
+ 'quest_use_goo': True,
+ 'quest_feed_bees': True,
+ 'quest_beesmas_only': False,
  'quest_play_memory_match': False,
  'quest_hunt_vicious': False,
  'quest_blender_item': 'none',
@@ -85,6 +91,7 @@ DEFAULT_PROFILE_SETTINGS = {'fields_enabled': [True, False, False, False, False]
  'ladybug_fields': ['strawberry', 'mushroom', 'clover'],
  'rhinobeetle_fields': ['clover', 'blue flower', 'bamboo', 'pineapple'],
  'mantis_fields': ['pineapple', 'pine tree'],
+ 'bug_run_ai_loot': True,
  'ladybug_loot': True,
  'ladybug_min_kill_interval': 0,
  'rhinobeetle_loot': True,
@@ -105,6 +112,7 @@ DEFAULT_PROFILE_SETTINGS = {'fields_enabled': [True, False, False, False, False]
  'mob_target_sense': False,
  'coconut_crab': False,
  'king_beetle': False,
+ 'king_beetle_amulet': 'keep',
  'tunnel_bear': False,
  'planters_mode': 0,
  'manual_planters_collect_every': 1,
@@ -168,6 +176,7 @@ DEFAULT_PROFILE_SETTINGS = {'fields_enabled': [True, False, False, False, False]
  'pine_tap_duration_mult': 1.0,
  'tad_alt_sync_enabled': False,
  'tad_alt_1_enabled': False,
+ 'alt_material_webhook_id': '',
  'tad_alt_1_webhook': '',
  'tad_alt_2_enabled': False,
  'tad_alt_2_webhook': '',
@@ -495,6 +504,10 @@ DEFAULT_PROFILE_SETTINGS = {'fields_enabled': [True, False, False, False, False]
 DEFAULT_GENERAL_SETTINGS = {'use_1080p_virtual_display': False,
  'inference_backend': 'auto',
  'max_model_fps': 30,
+ 'mask_auto_equip': False,
+ 'mask_blue_fields': 'diamond',
+ 'mask_red_fields': 'demon',
+ 'mask_white_fields': 'leave',
  'ai_detection_overlay': False,
  'virtual_display_resolution': '1920x1080',
  'beesmas_override': False,
@@ -502,6 +515,9 @@ DEFAULT_GENERAL_SETTINGS = {'use_1080p_virtual_display': False,
  'hive_exclude_slot': [],
  'hidden_patterns': [],
  'show_disabled_patterns': False,
+ 'compare_patterns': False,
+ 'compare_patterns_mode': 'record',
+ 'compare_patterns_candidates': [],
  'preferred_hive_slot': 1,
  'hive_claim_method': 'detect',
  'disable_tool_at_hive': False,
@@ -527,6 +543,9 @@ DEFAULT_GENERAL_SETTINGS = {'use_1080p_virtual_display': False,
  'inactive_honey_reset': True,
  'inactive_honey_timeout': 30,
  'full_bag_timeout': 0,
+ 'blocked_walk_check': False,
+ 'pause_when_unfocused': False,
+ 'pause_when_unfocused_limit': 10,
  'cannon_hive_resync_attempts': 0,
  'webhook_link': '',
  'discord_channel_id': '',
@@ -612,6 +631,7 @@ DEFAULT_GENERAL_SETTINGS = {'use_1080p_virtual_display': False,
  'start_keybind': 'F1',
  'stop_keybind': 'F3',
  'pause_keybind': 'F2',
+ 'alt_material_keybind': '',
  'hotbar_buff_start_keybind': 'F4',
  'autoclicker_keybind': '',
  'auto_gifted_basic_bee_start_keybind': '',
@@ -682,10 +702,13 @@ for _slot in range(1, 8):
         f"hotbar{_slot}_buff_conditions": [],
         f"hotbar{_slot}_activity_timers": {},
         f"hotbar{_slot}_from_inventory": False,
+        f"hotbar_buff_tool_slot{_slot}_item": "none",
         f"hotbar_buff_tool_slot{_slot}_enabled": False,
         f"hotbar_buff_tool_slot{_slot}_use_every_value": 30,
         f"hotbar_buff_tool_slot{_slot}_use_every_format": "secs",
         f"hotbar_buff_tool_slot{_slot}_delay": 0,
+        f"hotbar_buff_tool_slot{_slot}_presses": 2,
+        f"hotbar_buff_tool_slot{_slot}_gap_ms": 400,
         f"hotbar_buff_tool_slot{_slot}_buff_conditions": [],
     })
 
@@ -908,8 +931,16 @@ DEFAULT_AI_PATTERN_PRESETS = {
 }
 
 
+def hotbar_slot_for(settings, item):
+    """The hotbar slot (1-7) the user set this item in on the Hotbar tab, or 0 if there is none."""
+    for slot in range(1, 8):
+        if settings.get(f"hotbar{slot}_item") == str(item).lower() and not settings.get(f"hotbar{slot}_from_inventory"):
+            return slot
+    return 0
+
+
 def glitter_slot(settings, key="glitter_slot"):
-    """Glitter's hotbar slot (1-7), or 0 to find Glitter in the inventory."""
+    """Glitter's hotbar slot (1-7), or 0 for the hotbar slot Glitter is set in, else the inventory."""
     try:
         slot = int(settings.get(key, 1))
     except (TypeError, ValueError):

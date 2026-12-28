@@ -65,7 +65,9 @@ def test_a_timed_bears_hour_runs_from_when_its_last_quest_was_taken(monkeypatch,
     macro.saveTiming = lambda name: saved.update({name: "now"})
     macro.findQuest = lambda questGiver: found
     assert macro.getNewQuest("brown bear", True) == found
-    assert saved == {"brown_bear_quest_state": state, **({"brown_bear_quest_cd": "now"} if startsNow else {})}
+    # a hand-in without a new quest forgets the old one, so the next is new even with the same title
+    assert saved == {"brown_bear_quest_state": state, **({"brown_bear_quest_cd": "now"} if startsNow else {}),
+                     **({"brown_bear_quest_seen": ""} if found is None else {})}
 
 
 @pytest.mark.parametrize("lines, clicked", [
@@ -248,7 +250,7 @@ def test_the_reset_after_a_visit_may_use_items_again(monkeypatch):
     for popupAfterDialog in (0, 1, 2, None):
         macro, events = giver(monkeypatch, popupAfterDialog)
         del macro.goToQuestGiver  # the real one starts the visit
-        monkeypatch.setattr(quests, "time", SimpleNamespace(sleep=lambda seconds: None))
+        monkeypatch.setattr(quests, "time", SimpleNamespace(sleep=lambda seconds: None, time=lambda: 0.0))
         macro.travelToField = macro.isBesideE = lambda *args, **kwargs: True
         macro.runPath = lambda path: None
         duringVisit, duringReset = [], []

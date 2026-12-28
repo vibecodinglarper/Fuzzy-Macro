@@ -1,4 +1,5 @@
 '''Runs the real auto planter pass over simulated hours, with a fake game'''
+import ast
 import datetime
 import json
 import time as real_time
@@ -9,6 +10,7 @@ import pytest
 import modules.macro_loop as macro_loop
 from modules.macro import planter_bonus_loot, planter_plan
 from modules.misc import planter_clock, settingsManager
+from modules.quest_planning import make_quest_objectives
 from test_macro_loop_skip import _make_stub_macro, _StopAfterPasses
 
 HOUR = 3600
@@ -279,3 +281,120 @@ def test_an_error_while_gathering_in_a_planter_field_is_not_hidden(monkeypatch, 
     with pytest.raises(OSError, match="the display is gone"):
         macro_loop._run_macro(status, None, update_gui, run, skip_task)
     assert ("gather", "dandelion") in calls
+
+
+def _manual_settings(*planters):
+    """Manual planters with one cycle, where slot i takes planters[i] in its own field."""
+    settings = {
+        **settingsManager.getDefaultProfileSettings(),
+        "macro_mode": "normal", "task_list": ["planters"], "task_priority_order": ["planters"],
+        "fields_enabled": [False], "planters_mode": 1,
+    }
+    for slot, field in enumerate(("dandelion", "sunflower", "clover"), start=1):
+        settings[f"cycle1_{slot}_planter"] = planters[slot - 1]
+        settings[f"cycle1_{slot}_field"] = field
+    return settings
+
+
+@pytest.mark.parametrize("file", ["", None])
+def test_the_same_planter_is_not_placed_in_two_slots(monkeypatch, tmp_path, file):
+    """A planter can only be in one field at a time. The first pass after Clear Planter Timers checked the fields only."""
+    if file is not None:
+        (tmp_path / "manualplanters.txt").write_text(file)
+    placed = []
+
+    def place(self, slot, cycle, nextField):
+        placed.append(slot)
+        settings = self.setdat
+        return settings[f"cycle{cycle}_{slot + 1}_planter"], settings[f"cycle{cycle}_{slot + 1}_field"], 10 ** 12, False
+
+    _run_passes(monkeypatch, tmp_path, _manual_settings("paper", "paper", "tacky"), 3, {}, placePlanterInCycle=place)
+    assert placed == [0, 2]
+
+
+@pytest.mark.parametrize("trip", ["harvest", "place"])
+@pytest.mark.parametrize("cleared", [True, False])
+def test_planter_timers_cleared_during_a_trip_stay_cleared(monkeypatch, tmp_path, trip, cleared):
+    file = tmp_path / "manualplanters.txt"
+    due = 0 if trip == "harvest" else 10 ** 12
+    out = {"cycles": [1, 1, 1], "planters": ["paper", "tacky", "candy"], "fields": ["dandelion", "sunflower", "clover"],
+           "gatherFields": ["", "", ""], "harvestTimes": [due, 10 ** 12, 10 ** 12], "nectarEst": [0, 0, 0]}
+    if trip == "place":
+        out["planters"][0] = out["fields"][0] = ""
+    file.write_text(str(out))
+    onDisk = []  # what each trip saved
+
+    def clear():
+        if cleared:
+            file.write_text("")  # what the button does
+
+    def harvest(self, *_args):
+        clear()
+        return True
+
+    def place(self, slot, cycle, nextField):
+        if trip == "place" and slot == 0:
+            clear()
+        else:
+            onDisk.append(ast.literal_eval(file.read_text())["planters"])
+        return out["planters"][slot] or "paper", ("dandelion", "sunflower", "clover")[slot], 10 ** 12, False
+
+    _run_passes(monkeypatch, tmp_path, _manual_settings("paper", "tacky", "candy"), 1, {},
+                collectPlanter=harvest, placePlanterInCycle=place)
+    onDisk.append(ast.literal_eval(file.read_text())["planters"])
+    others = ["", ""] if cleared else ["tacky", "candy"]
+    assert onDisk[0] == [("paper" if trip == "place" else ""), *others]
+
+
+def _run_brown_bear_row(monkeypatch, tmp_path, action, mode, settings, title="brown bear's stockings", **methods):
+    """Three passes with one unfinished Beesmas row as the only quest work."""
+    settings = {**settingsManager.getDefaultProfileSettings(), "fields_enabled": [False], "bees": 50,
+                "brown_bear_quest": True, "macro_mode": mode, **settings}
+    rows = make_quest_objectives("brown bear", title, [action], ["incomplete"], [5])
+
+    def findQuest(self, name, **_kwargs):
+        self.questCards[name], self.questObservations[name] = {True: [action]}, rows
+        return [action]
+
+    def start(self):
+        self.manualQuestNotices, self.questItemShort = {}, {}
+        self.questVicHopped = self.questMenuOpen = False
+        self.buffDetector = SimpleNamespace(nectars=list(planter_plan.nectarNames), screenshotBuffArea=lambda: None,
+                                            getNectar=lambda *_args: 0.0, getNectars=lambda: [0.0] * 5)
+
+    _run_passes(monkeypatch, tmp_path, settings, 3, {}, **{
+        "start": start, "findQuest": findQuest, "getNewQuest": lambda self, *_args: [action],
+        "captureQuestScreenshots": lambda self, **_kwargs: [], "pendingQuestRows": lambda self, name: [action],
+        "questItemIsShort": lambda self, row: row in self.questItemShort, "questItemsLeft": lambda self, row: 5,
+        "pendingQuestObjectives": lambda self, kind: [
+            row for row in rows if row["kind"] == kind and row["id"] not in self.questItemShort],
+        "questWantsCollect": lambda self, name: False, "directPath": lambda self, *_args: False,
+        "noteWork": lambda self, *_args: None, **methods})
+
+
+@pytest.mark.parametrize("mode", ["normal", "quest"])
+def test_satisfying_nectar_uses_the_auto_planters(monkeypatch, tmp_path, mode):
+    placed = []
+    _run_brown_bear_row(monkeypatch, tmp_path, "nectar_satisfying", mode, {
+        "task_priority_order": ["planters"], "planters_mode": 2, "auto_max_planters": 1, "auto_planter_paper": True,
+    }, placePlanter=lambda self, name, field, *_args: placed.append((name, field)) or True)
+    assert placed[0][1] in ("pumpkin", "sunflower", "pineapple")
+
+
+@pytest.mark.parametrize("mode", ["normal", "quest"])
+@pytest.mark.parametrize("item, crafts", [("field dice", [("field dice", 5)]), ("none", [])])
+def test_a_quest_crafts_once_and_only_the_chosen_item(monkeypatch, tmp_path, mode, item, crafts):
+    made = []
+    _run_brown_bear_row(monkeypatch, tmp_path, "loot_5_field dice", mode, {
+        "task_priority_order": ["quest_brown_bear"], "quest_blender_item": item,
+    }, blender=lambda self, _data, craft=None: made.append(craft))  # a craft that never starts
+    assert made == crafts
+
+
+@pytest.mark.parametrize("loot, trips", [(True, 1), (False, 0)])
+def test_quest_mode_visits_mondo_for_micro_converters(monkeypatch, tmp_path, loot, trips):
+    visits = []
+    _run_brown_bear_row(monkeypatch, tmp_path, "loot_5_micro-converter", "quest", {
+        "task_priority_order": [], "mondo_buff": True, "mondo_buff_loot": loot,
+    }, hasMondoRespawned=lambda self: not visits, collectMondoBuff=lambda self: visits.append(1))
+    assert len(visits) == trips

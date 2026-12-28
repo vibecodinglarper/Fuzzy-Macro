@@ -10,7 +10,7 @@ from modules.macro.shift_lock import ShiftLockMixin
 class Player(ShiftLockMixin):
     def __init__(self, gathering=False):
         self.presses, self.isGathering, self._gatherShiftLockEnabled = [], gathering, True
-        self.keyboard = SimpleNamespace(press=self.presses.append)
+        self.keyboard = SimpleNamespace(press=lambda key, cleanup=False: self.presses.append(key))
         self.robloxWindow = SimpleNamespace(mx=0, my=0, mw=1920, mh=1080)
         self.logger = SimpleNamespace(webhook=lambda *_args: None)
 

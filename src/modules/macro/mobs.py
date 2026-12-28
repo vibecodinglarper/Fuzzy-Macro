@@ -1,13 +1,15 @@
 import contextlib
 import threading
-import traceback
 from datetime import datetime, timedelta, timezone
+from PIL import Image
 import modules.controls.mouse as mouse
 import modules.misc.settingsManager as settingsManager
+import modules.screen.ocr as ocr
 from modules.controls.sleep import InterruptRequested, is_paused, is_stopped, pause_aware_time as time, paused_seconds, sleep, wait_while_paused
 from modules.misc.docs import guide
 from modules.reports import statistics
 from modules.gather_session import field_pattern_variables, GatherPatternRunner
+from modules.logging import terminal
 import modules.macro.pattern_environment as patternEnvironment
 from modules.macro.game_data import (
     mobRespawnTimes,
@@ -56,7 +58,8 @@ class MobMixin:
                 return False    #too late; the main loop takes us back to the private server
             servers += 1
             if self.rejoin(rejoinMsg=f"Mondo hop: joining a new public server ({servers})", usePrivateServer=False):
-                return True
+                #the rejoin can wait out an outage, and mondo despawns at minute 15
+                return datetime.now(timezone.utc).minute < 15
         return False
 
     #after the last hopped mondo, go back to the private server (if there is one; otherwise stay where we are)
@@ -128,11 +131,11 @@ class MobMixin:
                 # Shift Lock on, since only the returns below turn it back off. Keep the original
                 # error even if the press fails in this cleanup path.
                 with contextlib.suppress(Exception):
-                    self.keyboard.press("shift")
+                    self.releaseShiftLock()
                 raise
             if result == "died":
                 self.died = True
-                self.keyboard.press("shift")
+                self.releaseShiftLock()
                 self.logger.webhook("", "Player Died", "red", "screen", ping_category="ping_character_deaths")
                 self.reset(convert=False)
                 if is_stopped():
@@ -141,6 +144,7 @@ class MobMixin:
                 # Go back for the buff after a death, up to 3 times (deathRetries counts them).
                 if deathRetries >= 3:
                     self.logger.webhook("", "Mondo: died 3 times, giving up on this buff", "red")
+                    self.saveTiming("mondo") # otherwise it is still due, and the tries start over
                     self.clear_task_status()
                     return
                 self.collectMondoBuff(deathRetries=deathRetries + 1)
@@ -150,12 +154,12 @@ class MobMixin:
                 self.keyboard.press(",")
                 time.sleep(0.5)
                 self.logger.webhook("", "Time Limit (15 minutes)\n Mondo may have despawned. Resetting", "light green", "screen")
-                self.keyboard.press("shift")
+                self.releaseShiftLock()
                 self.saveTiming("mondo")
                 self.reset(convert=True)
                 return False
             if is_stopped():
-                self.keyboard.press("shift")   # the loot exits below turn Shift Lock off; a stop returns before them
+                self.releaseShiftLock()   # the loot exits below turn Shift Lock off; a stop returns before them
                 self.clear_task_status()
                 return False
             if result == "defeated":
@@ -169,7 +173,7 @@ class MobMixin:
                 time.sleep(0.1)
                 self.keyboard.walk("d",1,False)
                 time.sleep(0.1)
-                self.keyboard.press("shift")
+                self.releaseShiftLock()
                 self.keyboard.walk("s",3.15,False)
                 self.logger.webhook("", "Looting: Mondo Chick", "yellow", "screen")
                 if mondo_loot_times == 1:
@@ -249,6 +253,27 @@ class MobMixin:
     def stumpSnailHeld(self):
         return time.time() < self.stumpSnailRetryAt
 
+    # A boss attempt that ends without a kill leaves the respawn timing alone, so the queue needs a hold of
+    # its own or it would fight the boss again on every pass. Each failure in a row doubles the wait, so a
+    # boss this hive cannot beat stops eating the macro's time.
+    BOSS_RETRY_FIRST_WAIT = 30 * 60
+    BOSS_RETRY_MAX_WAIT = 4 * 60 * 60
+
+    def bossHeld(self, mob):
+        """Whether an attempt that did not kill this boss still holds it back."""
+        return time.time() < getattr(self, "bossRetryState", {}).get(mob, (0, 0))[1]
+
+    def _setBossRetry(self, mob, killed):
+        """Release the boss after a kill, or hold it for a wait that grows with each failed attempt."""
+        state = dict(getattr(self, "bossRetryState", {}))
+        if killed:
+            state.pop(mob, None)
+        else:
+            failures = state.get(mob, (0, 0))[0]
+            wait = min(self.BOSS_RETRY_FIRST_WAIT * 2 ** failures, self.BOSS_RETRY_MAX_WAIT)
+            state[mob] = (failures + 1, time.time() + wait)
+        self.bossRetryState = state
+
     def bugRunAllows(self, mob, field):
         """Whether the bug run kills this mob in this field: the field is picked for the mob, and its
         minimum time between kills has passed since it was last killed in any field.
@@ -298,20 +323,36 @@ class MobMixin:
                     noteWork(f"kill_{m}")
         settingsManager.saveDict(settingsManager.getUserDataPath("timings.txt"), timings)
 
-    def defeatIsForTarget(self):
-        """False when the Defeated message on screen only names other mobs, such as a rhino beetle beaten on the way
-        to a werewolf. A message that can't be read counts, as it did before the names were checked."""
-        target = getattr(self, "mobRunTarget", None)
-        if not target:
-            return True
-        text = self.readBlueText().replace(" ", "")
-        if target in text:
-            return True
-        return not any(name in text for name in mobRespawnTimes if name != target)
+    def defeatNamesOtherMob(self, mob, screen):
+        """Whether every Defeated message in this frame names a bug other than this one, such as a rhino beetle
+        beaten on the way to a werewolf. A message that names no bug may be this one's, so it counts."""
+        template = self.adjustImage("./images/blue", "defeated")
+        height = template.shape[0]
+        screen = screen.copy()
+        for _ in range(3):  # the feed can hold a few messages at once
+            match = self.blueTextImageSearch("defeated", screen=screen)
+            if not match:
+                break
+            y = match[1][1]
+            line = slice(max(0, y - height // 2), y + height * 3 // 2)
+            try:
+                # only this line is read, so other messages in the feed don't decide it
+                read = ocr.ocrRead(Image.fromarray(screen[line].copy()), bgr=True)
+                text = self.convertCyrillic("".join(item[1][0] for item in read).lower()).lower()  # it can add a capital B
+            except InterruptRequested:
+                raise
+            except Exception:
+                return False
+            text = "".join(filter(str.isalpha, text))
+            named = [name for name in mobRespawnTimes if name in text]
+            if mob in named or not named:
+                return False
+            screen[line] = 0  # look for the next message
+        return True
 
     #background thread function to determine if player has defeated the mob
     #time limit of 20/30/40s depending on bee count
-    def mobRunAttackingBackground(self):
+    def mobRunAttackingBackground(self, mob):
         st = time.time()
         pausedAtStart = paused_seconds()
         if self.setdat["bees"] > 40:
@@ -330,7 +371,7 @@ class MobMixin:
             if self.blueTextImageSearch("died", screen=screen):
                 self.mobRunStatus = "dead"
                 break
-            elif self.blueTextImageSearch("defeated", screen=screen) and self.defeatIsForTarget():
+            elif self.blueTextImageSearch("defeated", screen=screen) and not self.defeatNamesOtherMob(mob, screen):
                 self.mobRunStatus = "looting"
                 break
             elif time.time() - st - (paused_seconds() - pausedAtStart) > timeout:
@@ -368,8 +409,10 @@ class MobMixin:
 
     def lootBySight(self, field):
         """Collect a kill's drops by walking to the tokens Fuzzy AI Gather sees, until none are left. Returns False
-        (nothing walked or nothing seen) when the token model isn't installed or no token shows up, so the fixed
-        loot walk runs instead. Ends with mobRunStatus "done" once it has collected what it saw."""
+        (nothing walked or nothing seen) when AI loot is off, the token model isn't installed, or no token shows up,
+        so the fixed loot walk runs instead. Ends with mobRunStatus "done" once it has collected what it saw."""
+        if not self.setdat.get("bug_run_ai_loot", True):
+            return False
         from modules.misc import ai_gather_common as agc
         if not any((agc.MODEL_DIR / name).exists() for name in ("token_detection_standard.onnx", "token_detection_standard.mlmodelc")):
             return False
@@ -382,7 +425,7 @@ class MobMixin:
         runner = GatherPatternRunner(
             settingsManager.getProjectRoot(),
             "fuzzy_ai_gather",
-            alert=lambda failedPattern, error: print(f"[loot] {failedPattern}: {error}. Using the fixed loot walk."),
+            alert=lambda failedPattern, error: terminal.warn(f"Loot pattern {failedPattern} failed: {error}. Using the fixed loot walk."),
             fatal_exceptions=(InterruptRequested,),
         )
         self.gatherStartTiles = None
@@ -430,9 +473,8 @@ class MobMixin:
         if mob == "rhinobeetle": mobName = "rhino beetle"
         self.set_task_status("bugrun", activity=mob, details=f"Attacking in {field.title()}")
         self.logger.webhook("","{}: {} ({})".format("Travelling" if walkPath is None else "Walking", mobName.title(),field.title()),"light blue")
-        self.mobRunTarget = mob
         self.mobRunStatus = "attacking"
-        attackThread = threading.Thread(target=self.mobRunAttackingBackground)
+        attackThread = threading.Thread(target=self.mobRunAttackingBackground, args=(mob,))
         attackThread.daemon = True
         if walkPath is None:
             try:
@@ -690,7 +732,7 @@ class MobMixin:
                     except InterruptRequested:
                         raise
                     except Exception:
-                        print(traceback.format_exc())
+                        terminal.exception("The pattern failed during a fight")
                         break
                     mouse.mouseUp()
             finally:
@@ -861,6 +903,12 @@ class MobMixin:
         self.hourlyReport.addHourlyStat("bosses", 1)
         self.logger.webhook("","Stump Snail Killed","bright green", "screen", ping_category="ping_mob_events")
         self.saveTiming("stump_snail")
+        self._answerAmulet(self.setdat["stump_snail_amulet"], keepOldData)
+
+        self.clear_task_status()
+
+    def _answerAmulet(self, amulet, keepOldData):
+        """Answer an open Keep Old / Replace popup the way the boss's Amulet setting says."""
         def keepOld():
             time.sleep(0.5)
             if is_stopped():
@@ -885,7 +933,6 @@ class MobMixin:
                 return
             mouse.moveTo(keepOldData[0] + 170, keepOldData[1])
             mouse.click()
-        amulet = self.setdat["stump_snail_amulet"]
         if amulet == "keep":
             keepOld()
         elif amulet == "replace":
@@ -912,8 +959,6 @@ class MobMixin:
                     keepOld()
                 elif self.status.value == "amulet_replace":
                     replace()
-
-        self.clear_task_status()
 
     #implementation of natro's nm_loot function
     def nmLoot(self, length, reps, dirKey):
@@ -946,9 +991,18 @@ class MobMixin:
 
     def coconutCrab(self):
         self.set_task_status("coconut_crab", activity="coconut_crab")
+        # One scan can read the death and the defeat message together, and the death is handled first, so a
+        # defeat confirmed on any attempt has to outlive the retry that follows it.
+        confirmedDefeat = False
         try:
             for attempt in range(2):
-                if not self.travelToField("coconut", "Coconut Crab"):
+                travelled = self.travelToField("coconut", "Coconut Crab")
+                if not travelled:
+                    # An attempt that already fought still has to record its outcome when the trip back
+                    # fails, or the boss is fought again on the next pass and a confirmed defeat is lost.
+                    # A Stop still returns; even the defeat announcement must be skipped.
+                    if attempt > 0 and not is_stopped():
+                        break
                     return
                 self.logger.webhook("","Travelling: Coconut Crab","light blue")
                 self.goToField("coconut")
@@ -988,6 +1042,8 @@ class MobMixin:
                     # Bounded join so a stalled OCR call cannot block interrupt handling
                     cocoThread.join(timeout=5)
 
+                if self.bossStatus == "defeated":
+                    confirmedDefeat = True
                 if is_stopped():
                     return
                 if self.died:
@@ -1003,17 +1059,21 @@ class MobMixin:
                 self.logger.webhook("", "Time Limit: Coconut Crab", "red", ping_category="ping_critical_errors")
             elif self.bossStatus == "defeated":
                 self.hourlyReport.addHourlyStat("bosses", 1)
-                self.keyboard.walk("a", 2)
+                if travelled:
+                    self.keyboard.walk("a", 2)
                 self.logger.webhook("", "Defeated: Coconut Crab", "bright green", "screen", ping_category="ping_mob_events")
-                for direction in "da" * 3:
-                    self.nmLoot(9, 4, direction)
+                if travelled:
+                    for direction in "da" * 3:
+                        self.nmLoot(9, 4, direction)
         finally:
             mouse.mouseUp()
             self.clear_task_status()
         if is_stopped():
             return
         self.hourlyReport.addHourlyStat("bug_run_time", time.time()-st)
-        self.saveTiming("coconut_crab")
+        if confirmedDefeat:
+            self.saveTiming("coconut_crab")
+        self._setBossRetry("coconut_crab", confirmedDefeat)
         self.reset()
 
     def _collectKingBeetleLoot(self):
@@ -1031,10 +1091,15 @@ class MobMixin:
         self.keyboard.walk("a", 5)
         sleep(1)
 
-    def _runSimpleBoss(self, field, field_key, label, path, timeout, timing_key, collect_loot):
+    def _runSimpleBoss(self, field, field_key, label, path, timeout, timing_key, collect_loot, amulet=None):
         st = time.time()
         for attempt in range(2):
-            if not self.travelToField(field, label):
+            travelled = self.travelToField(field, label)
+            if not travelled:
+                # An attempt that already fought still has to record its outcome when the trip back fails,
+                # or the boss is fought again on the next pass.
+                if attempt > 0:
+                    break
                 return
             self.logger.webhook("", f"Travelling: {label}", "light blue")
             self.goToField(field_key)
@@ -1091,11 +1156,35 @@ class MobMixin:
         elif self.bossStatus == "defeated":
             self.logger.webhook("", f"Defeated: {label}", "bright green", "screen", ping_category="ping_mob_events")
         self.hourlyReport.addHourlyStat("bug_run_time", time.time()-st)
-        self.saveTiming(timing_key)
+        defeated = self.bossStatus == "defeated"
+        if defeated:
+            self.saveTiming(timing_key)
+        self._setBossRetry(timing_key, defeated)
+        if amulet is not None and travelled:
+            if not defeated:
+                # Stop during polling must count the fight for Task Rules even without a kill timing.
+                getattr(self, "noteWork", lambda _name: None)(timing_key)
+            # Only some kills drop an amulet. Check after a time limit too, in case the defeat message was missed.
+            for _ in range(3):
+                keepOldData = self.keepOldCheck()
+                if keepOldData is not None:
+                    if not defeated:
+                        # The popup only opens for an amulet drop, so a kill happened even though
+                        # the defeat message was not read. Saved before the popup is answered, so an
+                        # interrupt while answering cannot lose the kill.
+                        self.saveTiming(timing_key)
+                        self._setBossRetry(timing_key, True)
+                    self._answerAmulet(amulet, keepOldData)
+                    break
+                sleep(0.5)
+            if is_stopped():
+                self.clear_task_status()
+                return
         self.reset()
 
     def kingBeetle(self):
-        self._runSimpleBoss("blue flower", "blue_flower", "King Beetle", "boss/king_beetle", 15*60, "king_beetle", self._collectKingBeetleLoot)
+        self._runSimpleBoss("blue flower", "blue_flower", "King Beetle", "boss/king_beetle", 15*60, "king_beetle", self._collectKingBeetleLoot,
+                            amulet=self.setdat["king_beetle_amulet"])
 
     def tunnelBear(self):
         self._runSimpleBoss("pineapple", "pineapple", "Tunnel Bear", "boss/tunnel_bear", 150, "tunnel_bear", self._collectTunnelBearLoot)
