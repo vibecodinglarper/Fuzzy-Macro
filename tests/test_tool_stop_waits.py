@@ -238,6 +238,7 @@ def appLoop(monkeypatch, tmp_path):
     import modules.submacros.stream as stream
 
     gui, appManager, logger = MagicMock(), MagicMock(), MagicMock()
+    appManager.mainRobloxWindowWin.return_value = None  # Windows can't take a mock for a window and crashes
     gui.takeServerHopRequest.return_value = gui.takeNightHopRequest.return_value = None
     gui.claimToolStarts.return_value = True
     monkeypatch.setitem(sys.modules, "gui", gui)
