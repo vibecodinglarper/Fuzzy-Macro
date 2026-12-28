@@ -310,8 +310,14 @@ class keyboard:
     #wait until time.perf_counter() reaches end, to within a millisecond or so, with the keys already held.
     #returns end, pushed back by any pause: waits timed from it don't add up their delays
     def holdUntil(self, end):
-        while not is_stopped():
-            end += _pausePoint()
+        while True:
+            stopped, paused = check_run_state()
+            if stopped:
+                break
+            #only when really paused: _pausePoint lets go of the keys and presses them again
+            if paused or virtual_display.stalled():
+                end += _pausePoint()
+                continue
             remaining = end - time.perf_counter()
             if remaining <= 0:
                 break
