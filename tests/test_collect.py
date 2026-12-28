@@ -71,7 +71,7 @@ def test_the_coconut_dispenser_waits_an_hour_after_three_failed_trips(monkeypatc
 def test_stockings_steps_back_onto_the_circle_after_passing_behind_it(monkeypatch):
     monkeypatch.setattr(collectibles, "is_stopped", lambda: False)
     monkeypatch.setattr(collectibles.time, "sleep", lambda seconds: None)
-    macro = MagicMock()
+    macro = MagicMock(setdat={})
     macro.collectCooldowns = {"stockings": 60 * 60}
     keys = []
     macro.keyboard.walk.side_effect = lambda key, *_a, **_k: keys.append(key)
@@ -88,7 +88,7 @@ def test_stockings_steps_back_onto_the_circle_after_passing_behind_it(monkeypatc
 def test_stockings_stops_as_soon_as_the_prompt_shows(prompt_after, expected, monkeypatch):
     monkeypatch.setattr(collectibles, "is_stopped", lambda: False)
     monkeypatch.setattr(collectibles.time, "sleep", lambda seconds: None)
-    macro = MagicMock()
+    macro = MagicMock(setdat={})
     macro.collectCooldowns = {"stockings": 60 * 60}
     keys = []
     macro.keyboard.walk.side_effect = lambda key, *_a, **_k: keys.append(key)
@@ -242,13 +242,37 @@ def test_a_backed_off_dispenser_gets_one_try_until_it_is_reached(monkeypatch):
     assert visit() == (3, 2)
 
 
-def test_other_dispensers_keep_three_tries(monkeypatch):
+def test_other_dispensers_keep_three_tries_and_then_get_a_break(monkeypatch):
     macro, visit = _walker(monkeypatch)
     visit()
     for _ in range(2):
+        macro.saveTiming.reset_mock()
         assert visit("treat_dispenser") == (3, 2)
-        macro.saveTiming.assert_not_called()
+        macro.saveTiming.assert_called_once_with("treat_dispenser", remaining=collectibles.UNREACHED_BREAK)
+        assert macro.collectBackedOff == "treat_dispenser"
     assert macro.unreachedDispenser == "coconut_dispenser"
+
+
+def test_the_break_is_never_longer_than_the_cooldown_itself(monkeypatch):
+    macro, visit = _walker(monkeypatch)
+    macro.collectCooldowns["treat_dispenser"] = 10 * 60
+    visit("treat_dispenser")
+    macro.saveTiming.assert_called_once_with("treat_dispenser", remaining=10 * 60)
+
+
+@pytest.mark.parametrize("walks", (True, False))
+@pytest.mark.parametrize("item", ("stockings", "feast", "honeystorm"))
+def test_a_walking_account_takes_the_walking_route_to_a_beesmas_claim(item, walks, monkeypatch):
+    monkeypatch.setattr(collectibles, "is_stopped", lambda: False)
+    monkeypatch.setattr(collectibles.time, "sleep", lambda seconds: None)
+    macro = MagicMock(setdat={"walk_to_fields": walks}, location="spawn")
+    macro.collectCooldowns = {item: 4 * 60 * 60}
+    macro.isBesideE.return_value = f"{' '.join(collectibles.mergedCollectData[item][0])} (1:00:00)"
+    macro.cdTextToSecs.return_value = 3600
+    collectibles.CollectiblesMixin.collect(macro, item)
+    usual = "stockings" if item == "honeystorm" else item
+    assert macro.runPath.call_args_list[0].args[0] == (f"collect/walk/{item}" if walks else f"collect/{usual}")
+    assert macro.travelToField.called != walks
 
 
 def test_a_stop_during_the_one_try_saves_no_wait(monkeypatch):

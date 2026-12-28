@@ -1,5 +1,6 @@
 import ast
 import copy
+import filecmp
 import os
 import shutil
 import json
@@ -42,6 +43,9 @@ from .settings_defaults import (
     FIELD_PATTERN_PRESETS_KEY,
 )
 
+BUILT_IN_PATTERNS = {"blooms_ai.py", "fuzzy_ai_gather.py"}
+
+#returns a dictionary containing the settings
 profileName = DEFAULT_CURRENT_PROFILE
 _macro_profile_store = None
 _app_run_state = None
@@ -279,7 +283,8 @@ def ensureUserFile(filename):
     return path
 
 def ensureDefaultPatterns():
-    """Copy shipped patterns missing from settings/patterns. Existing user files are never replaced."""
+    """Copy shipped patterns missing from settings/patterns. Existing user files are never replaced, except the built-in
+    AI patterns once a newer one ships, as the updater does. A git pull doesn't go through the updater."""
     defaults_dir = os.path.join(getSettingsDir(), "defaults", "patterns")
     patterns_dir = getPatternsDir()
     if not os.path.isdir(defaults_dir):
@@ -289,8 +294,10 @@ def ensureDefaultPatterns():
         if os.path.splitext(filename)[1].lower() not in (".py", ".ahk"):
             continue
         target = os.path.join(patterns_dir, filename)
-        if not os.path.exists(target):
-            shutil.copy2(os.path.join(defaults_dir, filename), target)
+        source = os.path.join(defaults_dir, filename)
+        if not os.path.exists(target) or (filename in BUILT_IN_PATTERNS and os.path.getmtime(source) > os.path.getmtime(target)
+                                          and not filecmp.cmp(source, target, shallow=False)):
+            shutil.copy2(source, target)
 
 def migrateProfilesToGeneralSettings():
     """Give each profile its own generalsettings.txt, copied from the old global one.

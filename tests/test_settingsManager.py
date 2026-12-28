@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sys
 from types import ModuleType
@@ -487,3 +488,20 @@ def test_gather_json_import_without_a_shape_keeps_the_slot_shape(gather_profile,
     assert default_shape != "lines"
     assert (saved["shape"], saved["width"], saved["mins"]) == ("lines", 6, 16)
     assert saved["pattern_presets"]["lines"]["width"] == 6
+
+
+def test_a_newer_built_in_pattern_replaces_the_copy_in_use(tmp_path, monkeypatch):
+    """A git pull skips the updater, so the macro went on running the AI pattern it first copied."""
+    shipped, used = tmp_path / "defaults" / "patterns", tmp_path / "patterns"
+    shipped.mkdir(parents=True)
+    used.mkdir()
+    monkeypatch.setattr(settingsManager, "getSettingsDir", lambda: str(tmp_path))
+    monkeypatch.setattr(settingsManager, "getPatternsDir", lambda: str(used))
+    for name, shipped_at, used_at in (("fuzzy_ai_gather.py", 200, 100), ("blooms_ai.py", 100, 200), ("lines.py", 200, 100)):
+        for folder, text, at in ((shipped, "shipped", shipped_at), (used, "in use", used_at)):
+            (folder / name).write_text(text)
+            os.utime(folder / name, (at, at))
+    settingsManager.ensureDefaultPatterns()
+    # an edit made after the last shipped change stays, and so does everything that isn't built in
+    assert {path.name: path.read_text() for path in used.iterdir()} == {
+        "fuzzy_ai_gather.py": "shipped", "blooms_ai.py": "in use", "lines.py": "in use"}

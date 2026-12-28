@@ -62,6 +62,9 @@ def keptStickerIn(text, keptLetters):
     return next((name for name, letters in bestNames if letters in keptLetters), "")
 
 
+UNREACHED_BREAK = 30 * 60 # seconds before going back to a collect that none of the tries reached
+
+
 class CollectiblesMixin:
     def fireflyField(self, field):
         """With Fireflies on and night detected, the first firefly field in the gather list to gather in
@@ -577,13 +580,14 @@ class CollectiblesMixin:
             # Special-case: run a bespoke sequence for Honey Storm instead of the
             # default path/walk system.
             if objective == "honeystorm":
-                self.runPath("collect/stockings")
+                self.runPath(walkPath or "collect/stockings")
                 if is_stopped():
                     updateHourlyTime()
                     return
-                self.keyboard.walk("a",1.25, False)
-                self.keyboard.walk("s",1.5)
-                self.keyboard.walk("d",0.45)
+                if not walkPath: # the walking route ends at the pad itself
+                    self.keyboard.walk("a",1.25, False)
+                    self.keyboard.walk("s",1.5)
+                    self.keyboard.walk("d",0.45)
                 reached = self.isBesideE(objectiveData[0])
                 for _ in range(10):
                     if is_stopped():
@@ -595,6 +599,9 @@ class CollectiblesMixin:
                     reached = self.isBesideE(objectiveData[0])
                 if not reached:
                     self.logger.webhook("", "Failed to reach Honey Storm summon point", "orange", "screen")
+                    if not is_stopped():
+                        self.saveTiming(objective, remaining=UNREACHED_BREAK)
+                        self.collectBackedOff = objective
                     updateHourlyTime()
                     return
                 if "(" in reached and ":" in reached:
@@ -684,6 +691,11 @@ class CollectiblesMixin:
                 self.unreachedDispenser = objective
             elif objective == "wreath" and not is_stopped():
                 self.saveTiming(objective) # or the next full backpack goes straight back
+                self.collectBackedOff = objective
+            elif not is_stopped():
+                # Nothing was claimed, so its real cooldown isn't known. Without a break every round spends minutes on it.
+                self.logger.webhook("", f"Leaving {displayName} for half an hour", "orange")
+                self.saveTiming(objective, remaining=min(UNREACHED_BREAK, self.collectCooldowns.get(objective) or UNREACHED_BREAK))
                 self.collectBackedOff = objective
             updateHourlyTime()
             return
