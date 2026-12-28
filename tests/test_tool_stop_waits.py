@@ -93,6 +93,7 @@ def tools(monkeypatch):
     ocr = ModuleType("modules.screen.ocr")
     ocr.ocrRead = lambda image: []  # nothing is in the part of the inventory that is showing
     monkeypatch.setitem(sys.modules, "modules.screen.ocr", ocr)
+    monkeypatch.setattr("modules.screen.ocr", ocr, raising=False)  # the tool finds it here when it was loaded before
     monkeypatch.setattr(afb, "mouse", sent.mouse())
     monkeypatch.setattr(afb, "appManager", SimpleNamespace(isAppOpen=lambda name: True, openApp=lambda name: None))
     monkeypatch.setattr(afb, "RobloxWindowBounds", Window)

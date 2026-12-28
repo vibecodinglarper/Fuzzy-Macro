@@ -297,7 +297,8 @@ def test_signing_in_can_use_another_app(monkeypatch, display, focusedUntil, paus
 
     assert not rejoin_once(macro)
     assert len(opened) == (not display and not focusedUntil)  # Roblox is not pulled back in front of it
-    assert abs(now[0] - 660 - paused) < 5
+    loadTimeout = 90 if sys.platform == "win32" else 60  # Windows gives Roblox longer to load
+    assert abs(now[0] - 600 - loadTimeout - paused) < 5
     assert bool(looked) == display  # Fuzzy Display goes on reading its own screen
     sent = macro.logger.webhook.call_args_list
     assert "not confirmed" in sent[-1].args[1] and "screen" not in sent[-1].args  # it would show the other app
