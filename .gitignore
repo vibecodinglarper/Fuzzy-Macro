@@ -45,3 +45,10 @@ settings/patterns/
 
 /.venv/
 /.venv-macos/
+
+# The account rotation: own setup and logs
+rotation/rotation.json
+rotation/state.*
+rotation/stop.flag
+rotation/rotation.log
+rotation/logs/

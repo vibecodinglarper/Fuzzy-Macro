@@ -22,3 +22,6 @@ src/assets/fuzzy-display/README.md
 
 # Lessons from recording walking routes
 paths/quests/walk/NOTES.md
+
+# Needs its own setup, one folder per account
+rotation/
